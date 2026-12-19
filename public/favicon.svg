@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="60%">
+      <stop offset="0%" stop-color="#15263d"/>
+      <stop offset="60%" stop-color="#0b1525"/>
+      <stop offset="100%" stop-color="#070d18"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="42%" r="36%">
+      <stop offset="0%" stop-color="#fff0c2" stop-opacity="0.95"/>
+      <stop offset="32%" stop-color="#ffb84d" stop-opacity="0.72"/>
+      <stop offset="72%" stop-color="#d96b27" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#070d18" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="215" r="185" fill="url(#glow)"/>
+  <!-- Concentric flooded courtyard ripples -->
+  <ellipse cx="256" cy="364" rx="176" ry="38" fill="none" stroke="#3be8d2" stroke-opacity="0.28" stroke-width="5"/>
+  <ellipse cx="256" cy="364" rx="124" ry="26" fill="none" stroke="#ffb84d" stroke-opacity="0.52" stroke-width="6"/>
+  <ellipse cx="256" cy="364" rx="70" ry="15" fill="none" stroke="#ffe1a1" stroke-opacity="0.75" stroke-width="5"/>
+  <!-- Stylized wrought-iron sanctum lantern -->
+  <path d="M256 96 L288 134 L224 134 Z" fill="#1e2d42" stroke="#5b88b8" stroke-width="5"/>
+  <rect x="212" y="134" width="88" height="14" rx="6" fill="#25364f"/>
+  <path d="M220 148 L206 270 L306 270 L292 148 Z" fill="#0d1726" fill-opacity="0.65" stroke="#4f749c" stroke-width="7"/>
+  <rect x="196" y="270" width="120" height="18" rx="8" fill="#25364f"/>
+  <!-- Inner warm lantern flame -->
+  <path d="M256 164 C280 198 286 226 256 256 C226 226 232 198 256 164 Z" fill="#ffb84d"/>
+  <path d="M256 190 C268 210 272 228 256 246 C240 228 244 210 256 190 Z" fill="#fff3cf"/>
+</svg>
