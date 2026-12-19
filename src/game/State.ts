@@ -1,7 +1,7 @@
-import type { EnemyArchetype, UpgradeId } from './Events.ts';
+import type { EnemyArchetype, RoomArchetype, UpgradeId } from './Events.ts';
 
 export const FIXED_DT = 1 / 60;
-export const STATE_VERSION = 1;
+export const STATE_VERSION = 2;
 
 export const PLAYER_RADIUS = 0.42;
 export const PLAYER_BASE_SPEED = 4.6;
@@ -157,9 +157,39 @@ export interface ActivePulseEffect {
   duration: number;
 }
 
+export interface ResonanceCrystalEntity {
+  id: number;
+  x: number;
+  z: number;
+  radius: number;
+  /** Remaining resonance seconds when timed (0 when unlit, Infinity-like high value when locked). */
+  chargeTimer: number;
+  maxChargeDuration: number;
+  lit: boolean;
+  locked: boolean;
+}
+
+export interface SunObeliskEntity {
+  id: number;
+  x: number;
+  z: number;
+  radius: number;
+  progress: number;
+  activated: boolean;
+}
+
+export interface AbilityDiscoveryState {
+  moved: boolean;
+  dashed: boolean;
+  pulsed: boolean;
+  heldLantern: boolean;
+}
+
 export interface RoomLayout {
   chamberIndex: number;
   seed: number;
+  archetype: RoomArchetype;
+  enemyBudget: number;
   width: number;
   depth: number;
   halfWidth: number;
@@ -173,6 +203,8 @@ export interface RoomLayout {
   steps: StoneStepPlatform[];
   hazards: HazardZone[];
   shrines: ShrineEntity[];
+  crystals: ResonanceCrystalEntity[];
+  obelisks: SunObeliskEntity[];
   braziers: BrazierEntity[];
 }
 
@@ -209,6 +241,7 @@ export interface WorldState {
   rainRippleTimer: number;
   doorUnlocked: boolean;
   upgrades: UpgradeCounts;
+  discovered: AbilityDiscoveryState;
   player: PlayerState;
   room: RoomLayout;
   enemies: EnemyEntity[];
@@ -289,6 +322,21 @@ export function hashWorldState(state: WorldState): number {
     mixInt(s.id);
     mixFloat(s.progress);
     mixInt(s.activated ? 1 : 0);
+  }
+
+  for (let i = 0; i < state.room.crystals.length; i++) {
+    const c = state.room.crystals[i]!;
+    mixInt(c.id);
+    mixFloat(c.chargeTimer);
+    mixInt(c.lit ? 1 : 0);
+    mixInt(c.locked ? 1 : 0);
+  }
+
+  for (let i = 0; i < state.room.obelisks.length; i++) {
+    const o = state.room.obelisks[i]!;
+    mixInt(o.id);
+    mixFloat(o.progress);
+    mixInt(o.activated ? 1 : 0);
   }
 
   return hash >>> 0;

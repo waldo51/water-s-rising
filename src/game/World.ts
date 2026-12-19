@@ -34,8 +34,10 @@ import {
   type WorldState,
 } from './State.ts';
 
-const SHRINE_CHARGE_RATE = 0.45; // ~2.22s to light all 4 carved runes
-const WATER_RISE_DURATION_SEC = 75;
+const SHRINE_CHARGE_RATE = 0.48; // ~2.1s to light all 4 carved runes
+const OBELISK_PASSIVE_CHARGE_RATE = 0.16; // Slow wake if standing close
+const OBELISK_HOLD_CHARGE_RATE = 0.62; // Fast solar charge when raising lantern!
+const WATER_RISE_DURATION_SEC = 85;
 const EXTINGUISHED_RESTART_DELAY_SEC = 0.6;
 
 function computeMaxFuel(upgrades: UpgradeCounts): number {
@@ -88,9 +90,9 @@ function setupChamber(
   state.activePulses.length = 0;
   state.doorUnlocked = false;
 
-  const baseWater = Math.min(0.28, 0.1 + chamberIndex * 0.025);
+  const baseWater = Math.min(0.28, 0.1 + chamberIndex * 0.02);
   state.minWaterLevel = baseWater;
-  state.maxWaterLevel = 0.64;
+  state.maxWaterLevel = 0.62;
   state.waterLevel = baseWater;
   state.waterPressure = 0;
   state.waterSurgeStage = 0;
@@ -113,6 +115,7 @@ function setupChamber(
       type: 'ChamberEntered',
       chamberIndex,
       seed: room.seed,
+      archetype: room.archetype,
     });
     events.push({
       type: 'RippleSpawned',
@@ -138,7 +141,7 @@ export function createWorld(seed = 42, initialPhase: GamePhase = 'title'): World
   const spawned = spawnChamberEnemies(room, 0, rng, 1);
 
   const maxFuel = computeMaxFuel(upgrades);
-  const state: WorldState = {
+  return {
     version: STATE_VERSION,
     phase: initialPhase,
     runSeed,
@@ -150,12 +153,18 @@ export function createWorld(seed = 42, initialPhase: GamePhase = 'title'): World
     extinguishedTimer: 0,
     waterLevel: 0.1,
     minWaterLevel: 0.1,
-    maxWaterLevel: 0.64,
+    maxWaterLevel: 0.62,
     waterPressure: 0,
     waterSurgeStage: 0,
     rainRippleTimer: 0.25,
     doorUnlocked: false,
     upgrades,
+    discovered: {
+      moved: false,
+      dashed: false,
+      pulsed: false,
+      heldLantern: false,
+    },
     player: {
       x: room.spawnX,
       z: room.spawnZ,
@@ -190,8 +199,6 @@ export function createWorld(seed = 42, initialPhase: GamePhase = 'title'): World
       pulsesCast: 0,
     },
   };
-
-  return state;
 }
 
 function triggerLanternPulse(
@@ -204,7 +211,7 @@ function triggerLanternPulse(
     return;
   }
 
-  // Aim toward explicit pulse direction, or auto-lock nearest enemy if neutral.
+  // Aim toward explicit pulse direction, or auto-lock nearest enemy / unlit resonance crystal.
   let dirX = intent.pulseDirX;
   let dirZ = intent.pulseDirZ;
   const dirLen = Math.hypot(dirX, dirZ);
@@ -218,6 +225,16 @@ function triggerLanternPulse(
         bestDist = d;
         dirX = e.x - p.x;
         dirZ = e.z - p.z;
+      }
+    }
+    for (let i = 0; i < state.room.crystals.length; i++) {
+      const c = state.room.crystals[i]!;
+      if (c.locked) continue;
+      const d = Math.hypot(c.x - p.x, c.z - p.z);
+      if (d < bestDist) {
+        bestDist = d;
+        dirX = c.x - p.x;
+        dirZ = c.z - p.z;
       }
     }
     const lockLen = Math.hypot(dirX, dirZ);
@@ -238,6 +255,7 @@ function triggerLanternPulse(
   p.pulseCooldown = PULSE_COOLDOWN_SEC;
   p.fuel = Math.max(1, p.fuel - PULSE_FUEL_COST);
   state.stats.pulsesCast += 1;
+  state.discovered.pulsed = true;
 
   const radius = computePulseRadius(state.upgrades);
   const stunDuration = PULSE_STUN_SEC + state.upgrades.solar_pulse * 0.35;
@@ -268,6 +286,51 @@ function triggerLanternPulse(
     kind: 'pulse',
   });
 
+  // Ring Resonance Crystals within pulse reach!
+  let anyCrystalRung = false;
+  for (let i = 0; i < state.room.crystals.length; i++) {
+    const c = state.room.crystals[i]!;
+    if (c.locked) continue;
+    const dist = Math.hypot(c.x - p.x, c.z - p.z);
+    if (dist <= radius + c.radius + 0.5) {
+      c.lit = true;
+      c.chargeTimer = c.maxChargeDuration > 0 ? c.maxChargeDuration : 9999;
+      if (c.maxChargeDuration === 0) {
+        c.locked = true;
+      }
+      anyCrystalRung = true;
+      p.fuel = Math.min(p.maxFuel, p.fuel + 10);
+      const litCount = state.room.crystals.filter((item) => item.lit || item.locked).length;
+      events.push({
+        type: 'CrystalResonated',
+        crystalId: c.id,
+        litCount,
+        totalCount: state.room.crystals.length,
+        x: c.x,
+        z: c.z,
+      });
+      events.push({
+        type: 'RippleSpawned',
+        x: c.x,
+        z: c.z,
+        strength: 0.95,
+        kind: 'shrine',
+      });
+    }
+  }
+
+  // If all crystals in a timed Prism Puzzle are ringing together, lock them permanently!
+  if (
+    anyCrystalRung &&
+    state.room.crystals.length > 0 &&
+    state.room.crystals.every((c) => c.lit || c.locked)
+  ) {
+    for (let i = 0; i < state.room.crystals.length; i++) {
+      state.room.crystals[i]!.locked = true;
+      state.room.crystals[i]!.lit = true;
+    }
+  }
+
   // Hit enemies inside radial burst or focused forward cone.
   for (let i = state.enemies.length - 1; i >= 0; i--) {
     const enemy = state.enemies[i]!;
@@ -292,7 +355,6 @@ function triggerLanternPulse(
     if (enemy.hp <= 0) {
       state.enemies.splice(i, 1);
       state.stats.enemiesBanished += 1;
-      // Banishing a shadow yields a small ember refill.
       p.fuel = Math.min(p.maxFuel, p.fuel + 8);
       events.push({
         type: 'EnemyBanished',
@@ -335,10 +397,10 @@ export function stepWorld(
   state.tick += 1;
   state.elapsed += dt;
 
-  // Ambient rain ripples run in all phases (including title screen atmosphere).
+  // Ambient rain ripples run in all phases.
   state.rainRippleTimer -= dt;
   if (state.rainRippleTimer <= 0) {
-    const baseInterval = Math.max(0.14, 0.36 - state.waterPressure * 0.16);
+    const baseInterval = Math.max(0.14, 0.42 - state.waterPressure * 0.2);
     state.rainRippleTimer = rng.range(baseInterval * 0.7, baseInterval * 1.3);
     events.push({
       type: 'RippleSpawned',
@@ -349,7 +411,6 @@ export function stepWorld(
     });
   }
 
-  // Title phase: waiting for a single tap anywhere to ignite the lantern & unlock audio.
   if (state.phase === 'title') {
     if (intent.tapIgnite) {
       state.phase = 'playing';
@@ -370,7 +431,6 @@ export function stepWorld(
     return events;
   }
 
-  // Extinguished phase: brief darkness beat, then tap anywhere to ignite a fresh run.
   if (state.phase === 'extinguished') {
     state.extinguishedTimer += dt;
     if (intent.tapIgnite && state.extinguishedTimer >= EXTINGUISHED_RESTART_DELAY_SEC) {
@@ -399,7 +459,6 @@ export function stepWorld(
   const p = state.player;
   state.chamberElapsed += dt;
 
-  // Touch anchor ripple cue in world space.
   if (intent.touchAnchorX !== undefined && intent.touchAnchorZ !== undefined) {
     events.push({
       type: 'RippleSpawned',
@@ -410,8 +469,8 @@ export function stepWorld(
     });
   }
 
-  // Rising water escalation.
-  const riseRate = 1 + state.chamberIndex * 0.14;
+  // Rising water escalation (gentler in calm chamber 0 so players can explore comfortably).
+  const riseRate = state.chamberIndex === 0 ? 0.55 : 1 + state.chamberIndex * 0.12;
   const nextPressure = Math.min(1, (state.chamberElapsed * riseRate) / WATER_RISE_DURATION_SEC);
   state.waterPressure = nextPressure;
   state.waterLevel =
@@ -427,7 +486,6 @@ export function stepWorld(
     });
   }
 
-  // Timers & cooldowns.
   if (p.iFrameTimer > 0) p.iFrameTimer = Math.max(0, p.iFrameTimer - dt);
   if (p.hurtFlashTimer > 0) p.hurtFlashTimer = Math.max(0, p.hurtFlashTimer - dt);
   if (p.pulseCooldown > 0) p.pulseCooldown = Math.max(0, p.pulseCooldown - dt);
@@ -440,7 +498,6 @@ export function stepWorld(
     }
   }
 
-  // Update active pulse visuals.
   for (let i = state.activePulses.length - 1; i >= 0; i--) {
     const fx = state.activePulses[i]!;
     fx.age += dt;
@@ -449,14 +506,15 @@ export function stepWorld(
     }
   }
 
-  // Hold-to-raise lantern state.
   const wantsHold = intent.holdLantern && p.dashTimer <= 0 && p.fuel > 2;
   if (wantsHold !== p.holdingLantern) {
     p.holdingLantern = wantsHold;
+    if (wantsHold) {
+      state.discovered.heldLantern = true;
+    }
     events.push({ type: 'LanternHoldChanged', active: wantsHold });
   }
 
-  // Quick-swipe Dash trigger.
   if (intent.dash && p.dashReady && p.dashTimer <= 0) {
     let ddx = intent.dashDirX;
     let ddz = intent.dashDirZ;
@@ -479,6 +537,7 @@ export function stepWorld(
     p.dashReady = false;
     p.holdingLantern = false;
     state.stats.dashesUsed += 1;
+    state.discovered.dashed = true;
 
     events.push({
       type: 'DashTriggered',
@@ -496,7 +555,6 @@ export function stepWorld(
     });
   }
 
-  // Tap Lantern Pulse trigger.
   if (intent.pulse && p.dashTimer <= 0) {
     triggerLanternPulse(state, intent, events);
   }
@@ -532,6 +590,7 @@ export function stepWorld(
     if (mLen > 0.08) {
       p.facingX = mx / Math.max(mLen, 1e-4);
       p.facingZ = mz / Math.max(mLen, 1e-4);
+      state.discovered.moved = true;
     }
   }
 
@@ -557,7 +616,6 @@ export function stepWorld(
   p.z += p.vz * dt;
   resolveCircleRoomAndPillars(p, p.radius, state.room);
 
-  // Footstep & ripple cadence based on distance traveled.
   const movedDist = Math.hypot(p.x - prevX, p.z - prevZ);
   if (p.dashTimer <= 0 && movedDist > 0.001) {
     p.stepAccumulator += movedDist;
@@ -605,11 +663,12 @@ export function stepWorld(
     }
   }
 
-  // Lantern fuel decay (slowed by flame_vigor, accelerated by rising water & holding lantern).
+  // Lantern fuel decay.
   const vigorMult = Math.pow(0.88, state.upgrades.flame_vigor);
   const waterDrain = state.waterPressure * MAX_WATER_FUEL_DRAIN_BONUS;
   const holdDrain = p.holdingLantern ? HOLD_FUEL_DRAIN_PER_SEC : 0;
-  const totalDrain = (BASE_FUEL_DRAIN_PER_SEC + waterDrain) * vigorMult + holdDrain + hazardDrainBonus;
+  const totalDrain =
+    (BASE_FUEL_DRAIN_PER_SEC + waterDrain) * vigorMult + holdDrain + hazardDrainBonus;
 
   p.fuel = Math.max(0, p.fuel - totalDrain * dt);
   p.lightRadius = computeLightRadius(p.fuel, p.maxFuel, p.holdingLantern, state.upgrades);
@@ -627,7 +686,7 @@ export function stepWorld(
     return events;
   }
 
-  // Fuel braziers (walk over to reclaim flame oil).
+  // Fuel fire-bowl braziers.
   for (let i = 0; i < state.room.braziers.length; i++) {
     const b = state.room.braziers[i]!;
     if (b.claimed) continue;
@@ -652,12 +711,47 @@ export function stepWorld(
     }
   }
 
+  // Timed Resonance Crystals decay unless all crystals in the chamber are locked in harmony.
+  for (let i = 0; i < state.room.crystals.length; i++) {
+    const c = state.room.crystals[i]!;
+    if (!c.lit || c.locked || c.maxChargeDuration <= 0) continue;
+    c.chargeTimer = Math.max(0, c.chargeTimer - dt);
+    if (c.chargeTimer <= 0) {
+      c.lit = false;
+      events.push({ type: 'CrystalFaded', crystalId: c.id, x: c.x, z: c.z });
+    }
+  }
+
+  // Sun Obelisks (charged briskly by Press & Hold Raise Lantern, or slowly by close proximity).
+  for (let i = 0; i < state.room.obelisks.length; i++) {
+    const o = state.room.obelisks[i]!;
+    if (o.activated) continue;
+    const dist = Math.hypot(p.x - o.x, p.z - o.z);
+    const effectiveRange = p.holdingLantern ? o.radius + 1.4 : o.radius;
+    if (dist <= effectiveRange) {
+      const rate = p.holdingLantern ? OBELISK_HOLD_CHARGE_RATE : OBELISK_PASSIVE_CHARGE_RATE;
+      o.progress = Math.min(1, o.progress + rate * dt);
+      if (o.progress >= 1) {
+        o.activated = true;
+        p.fuel = Math.min(p.maxFuel, p.fuel + 22);
+        events.push({ type: 'ObeliskCharged', obeliskId: o.id, x: o.x, z: o.z });
+        events.push({
+          type: 'RippleSpawned',
+          x: o.x,
+          z: o.z,
+          strength: 1.0,
+          kind: 'shrine',
+        });
+      }
+    } else if (o.progress > 0) {
+      o.progress = Math.max(0, o.progress - 0.08 * dt);
+    }
+  }
+
   // Submerged stone rune shrines.
-  let allShrinesLit = true;
   for (let i = 0; i < state.room.shrines.length; i++) {
     const s = state.room.shrines[i]!;
     if (s.activated) continue;
-    allShrinesLit = false;
 
     const dist = Math.hypot(p.x - s.x, p.z - s.z);
     if (dist <= s.radius) {
@@ -703,16 +797,17 @@ export function stepWorld(
         });
       }
     } else if (s.progress > 0) {
-      // Gently decay uncompleted shrine charge if the player leaves the plinth.
       s.progress = Math.max(0, s.progress - 0.14 * dt);
       s.litRunes = Math.min(s.totalRunes, Math.floor(s.progress * s.totalRunes + 1e-6));
     }
   }
 
-  // Re-evaluate if all shrines are now lit -> unlock the sealed archway.
+  // Unlock sealed north archway once ALL chamber objectives (shrines, crystals, obelisks) are complete!
   if (!state.doorUnlocked) {
-    allShrinesLit = state.room.shrines.every((s) => s.activated);
-    if (allShrinesLit) {
+    const shrinesDone = state.room.shrines.every((s) => s.activated);
+    const crystalsDone = state.room.crystals.every((c) => c.locked || c.lit);
+    const obelisksDone = state.room.obelisks.every((o) => o.activated);
+    if (shrinesDone && crystalsDone && obelisksDone) {
       state.doorUnlocked = true;
       events.push({
         type: 'DoorUnlocked',
@@ -729,10 +824,8 @@ export function stepWorld(
     }
   }
 
-  // Update enemies (AI state machines, telegraphs, lunges, surges).
   updateEnemies(state, dt, events);
 
-  // If the player entered the unlocked archway, advance to the next chamber.
   if (state.phase === 'playing' && state.doorUnlocked) {
     const distToExit = Math.hypot(p.x - state.room.exitX, p.z - state.room.exitZ);
     if (distToExit <= state.room.exitRadius) {

@@ -36,7 +36,13 @@ export function isValidWorldState(candidate: unknown): candidate is WorldState {
   if (!isFiniteNumber(s.player.x) || !isFiniteNumber(s.player.z) || !isFiniteNumber(s.player.fuel)) {
     return false;
   }
-  if (!s.room || typeof s.room !== 'object' || !Array.isArray(s.room.shrines)) {
+  if (
+    !s.room ||
+    typeof s.room !== 'object' ||
+    !Array.isArray(s.room.shrines) ||
+    !Array.isArray(s.room.crystals) ||
+    !Array.isArray(s.room.obelisks)
+  ) {
     return false;
   }
   if (!Array.isArray(s.enemies)) return false;

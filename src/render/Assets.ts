@@ -350,6 +350,33 @@ export interface ShrineVisual {
   runeMaterials: THREE.MeshBasicMaterial[];
   coreGlow: THREE.Mesh;
   coreMaterial: THREE.MeshBasicMaterial;
+  leyLineMat: THREE.MeshBasicMaterial;
+}
+
+export interface CrystalVisual {
+  id: number;
+  prismMesh: THREE.Mesh;
+  prismMat: THREE.MeshBasicMaterial;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  leyLineMat: THREE.MeshBasicMaterial;
+}
+
+export interface ObeliskVisual {
+  id: number;
+  orbMesh: THREE.Mesh;
+  orbMat: THREE.MeshBasicMaterial;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  leyLineMat: THREE.MeshBasicMaterial;
+}
+
+export type FloorGlyphKind = 'move' | 'pulse' | 'dash' | 'hold';
+
+export interface FloorGlyphVisual {
+  kind: FloorGlyphKind;
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
 }
 
 export interface BrazierVisual {
@@ -366,6 +393,9 @@ export interface HazardVisual {
 export interface ChamberVisuals {
   group: THREE.Group;
   shrines: ShrineVisual[];
+  crystals: CrystalVisual[];
+  obelisks: ObeliskVisual[];
+  glyphs: FloorGlyphVisual[];
   braziers: BrazierVisual[];
   hazards: HazardVisual[];
   doorPortcullis: THREE.Mesh;
@@ -373,6 +403,95 @@ export interface ChamberVisuals {
   doorBeacon: THREE.Mesh;
   doorBeaconMaterial: THREE.MeshBasicMaterial;
   dispose(): void;
+}
+
+/**
+ * Generates diegetic nautical floor-carving glyphs (zero HTML HUD!) so players
+ * organically discover Move, Tap-Pulse, Swipe-Dash, and Hold-Raise-Lantern.
+ */
+function createFloorGlyphTexture(kind: FloorGlyphKind): THREE.CanvasTexture {
+  const size = 192;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const c = size * 0.5;
+    ctx.strokeStyle = '#d4fff6';
+    ctx.fillStyle = '#ffe599';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (kind === 'move') {
+      // Compass rose + drag ring
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(c, c, 32, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        const x1 = c + Math.cos(a) * 44;
+        const y1 = c + Math.sin(a) * 44;
+        const x2 = c + Math.cos(a) * 76;
+        const y2 = c + Math.sin(a) * 76;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x2, y2, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (kind === 'pulse') {
+      // Radiating starburst tap-ripple icon
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(c, c, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(c, c, 44, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([14, 12]);
+      ctx.beginPath();
+      ctx.arc(c, c, 70, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (kind === 'dash') {
+      // Triple forward wind/wave chevrons (quick swipe!)
+      ctx.lineWidth = 9;
+      for (let i = -1; i <= 1; i++) {
+        const oy = c + i * 32;
+        ctx.beginPath();
+        ctx.moveTo(c - 42, oy + 16);
+        ctx.lineTo(c, oy - 16);
+        ctx.lineTo(c + 42, oy + 16);
+        ctx.stroke();
+      }
+    } else {
+      // Sunburst lantern hold-halo icon
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(c, c, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(c, c, 46, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(c + Math.cos(a) * 56, c + Math.sin(a) * 56);
+        ctx.lineTo(c + Math.cos(a) * 80, c + Math.sin(a) * 80);
+        ctx.stroke();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 const LIGHT_SHAFT_VERTEX = /* glsl */ `
@@ -428,6 +547,7 @@ export function buildChamberVisuals(
   const group = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -436,6 +556,35 @@ export function buildChamberVisuals(
   const trackMat = <T extends THREE.Material>(m: T): T => {
     materials.push(m);
     return m;
+  };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    textures.push(t);
+    return t;
+  };
+
+  // Helper: creates a glowing stone ley-line channel from an objective straight to the north archway!
+  const leyLineGeo = trackGeo(new THREE.PlaneGeometry(0.18, 1));
+  leyLineGeo.rotateX(-Math.PI / 2);
+  const createLeyLine = (fromX: number, fromZ: number): THREE.MeshBasicMaterial => {
+    const dx = room.exitX - fromX;
+    const dz = room.exitZ - fromZ;
+    const len = Math.max(0.5, Math.hypot(dx, dz));
+    const mat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#2c8a96',
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    const ribbon = new THREE.Mesh(leyLineGeo, mat);
+    ribbon.position.set((fromX + room.exitX) * 0.5, 0.34, (fromZ + room.exitZ) * 0.5);
+    ribbon.scale.set(1, 1, len);
+    ribbon.rotation.y = Math.atan2(dx, dz);
+    ribbon.renderOrder = 3;
+    group.add(ribbon);
+    return mat;
   };
 
   const stoneMat = trackMat(
@@ -674,31 +823,163 @@ export function buildChamberVisuals(
     coreGlow.position.set(s.x, 0.44, s.z);
     group.add(coreGlow);
 
-    shrines.push({ id: s.id, runeMeshes, runeMaterials, coreGlow, coreMaterial });
+    const leyLineMat = createLeyLine(s.x, s.z);
+    shrines.push({ id: s.id, runeMeshes, runeMaterials, coreGlow, coreMaterial, leyLineMat });
   }
 
-  // Ornate Pirate-Brass Oil Braziers (instanced pedestals + flickering warm flames).
+  // Resonance Crystals (struck by Tap -> Lantern Pulse!).
+  const crystals: CrystalVisual[] = [];
+  if (room.crystals.length > 0) {
+    const pedGeo = trackGeo(
+      applyStoneVertexColors(
+        new THREE.CylinderGeometry(0.42, 0.58, 0.52, 6),
+        '#5c5244',
+        '#c2ae8a',
+        0.05,
+      ),
+    );
+    const pedInst = new THREE.InstancedMesh(pedGeo, stoneMat, room.crystals.length);
+    const cDummy = new THREE.Object3D();
+
+    const prismGeo = trackGeo(new THREE.OctahedronGeometry(0.42, 0));
+    const cRingGeo = trackGeo(new THREE.RingGeometry(0.76, 0.96, 20));
+    cRingGeo.rotateX(-Math.PI / 2);
+
+    for (let i = 0; i < room.crystals.length; i++) {
+      const c = room.crystals[i]!;
+      cDummy.position.set(c.x, 0.4, c.z);
+      cDummy.updateMatrix();
+      pedInst.setMatrixAt(i, cDummy.matrix);
+
+      const prismMat = trackMat(new THREE.MeshBasicMaterial({ color: '#45d4f5' }));
+      const prismMesh = new THREE.Mesh(prismGeo, prismMat);
+      prismMesh.position.set(c.x, 1.32, c.z);
+      prismMesh.scale.set(0.75, 1.55, 0.75);
+      group.add(prismMesh);
+
+      const ringMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: '#62eaff',
+          transparent: true,
+          opacity: 0.42,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      const ringMesh = new THREE.Mesh(cRingGeo, ringMat);
+      ringMesh.position.set(c.x, 0.36, c.z);
+      group.add(ringMesh);
+
+      const leyLineMat = createLeyLine(c.x, c.z);
+      crystals.push({ id: c.id, prismMesh, prismMat, ringMesh, ringMat, leyLineMat });
+    }
+    pedInst.instanceMatrix.needsUpdate = true;
+    group.add(pedInst);
+  }
+
+  // Sun Obelisks (charged briskly by Press & Hold -> Raise Lantern!).
+  const obelisks: ObeliskVisual[] = [];
+  if (room.obelisks.length > 0) {
+    const obPillarGeo = trackGeo(
+      applyStoneVertexColors(new THREE.CylinderGeometry(0.28, 0.5, 2.2, 6), '#6b5e4b', '#d4bf94', 0.05),
+    );
+    const obInst = new THREE.InstancedMesh(obPillarGeo, stoneMat, room.obelisks.length);
+    const oDummy = new THREE.Object3D();
+
+    const orbGeo = trackGeo(new THREE.SphereGeometry(0.34, 12, 10));
+    const oRingGeo = trackGeo(new THREE.RingGeometry(1.15, 1.42, 24));
+    oRingGeo.rotateX(-Math.PI / 2);
+
+    for (let i = 0; i < room.obelisks.length; i++) {
+      const o = room.obelisks[i]!;
+      oDummy.position.set(o.x, 1.2, o.z);
+      oDummy.updateMatrix();
+      obInst.setMatrixAt(i, oDummy.matrix);
+
+      const orbMat = trackMat(new THREE.MeshBasicMaterial({ color: '#82999e' }));
+      const orbMesh = new THREE.Mesh(orbGeo, orbMat);
+      orbMesh.position.set(o.x, 2.55, o.z);
+      group.add(orbMesh);
+
+      const ringMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: '#ffcf66',
+          transparent: true,
+          opacity: 0.35,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      const ringMesh = new THREE.Mesh(oRingGeo, ringMat);
+      ringMesh.position.set(o.x, 0.38, o.z);
+      group.add(ringMesh);
+
+      const leyLineMat = createLeyLine(o.x, o.z);
+      obelisks.push({ id: o.id, orbMesh, orbMat, ringMesh, ringMat, leyLineMat });
+    }
+    obInst.instanceMatrix.needsUpdate = true;
+    group.add(obInst);
+  }
+
+  // Diegetic Carved Floor Onboarding Glyphs (fade once the player tries each gesture!).
+  const glyphs: FloorGlyphVisual[] = [];
+  const glyphGeo = trackGeo(new THREE.PlaneGeometry(1.65, 1.65));
+  glyphGeo.rotateX(-Math.PI / 2);
+  const addGlyph = (kind: FloorGlyphKind, gx: number, gz: number, y = 0.38): void => {
+    const tex = trackTex(createFloorGlyphTexture(kind));
+    const mat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    const mesh = new THREE.Mesh(glyphGeo, mat);
+    mesh.position.set(gx, y, gz);
+    mesh.renderOrder = 4;
+    group.add(mesh);
+    glyphs.push({ kind, mesh, material: mat });
+  };
+
+  if (room.chamberIndex === 0) {
+    addGlyph('move', room.spawnX, room.spawnZ - 0.35, 0.37);
+    if (room.crystals[0]) {
+      addGlyph('pulse', room.crystals[0].x, room.crystals[0].z + 1.55, 0.34);
+    }
+    if (room.hazards[0]) {
+      addGlyph('dash', room.hazards[0].x, room.hazards[0].z + 1.65, 0.32);
+    }
+  } else if (room.archetype === 'prism_puzzle' && room.crystals[0]) {
+    addGlyph('pulse', room.crystals[0].x, room.crystals[0].z + 1.35, 0.35);
+    addGlyph('dash', 0, 0.8, 0.32);
+  } else if (room.archetype === 'sun_dial_puzzle' && room.obelisks[0]) {
+    addGlyph('hold', room.obelisks[0].x, room.obelisks[0].z + 1.45, 0.37);
+  }
+
+  // Ornate Pirate-Brass Oil Fire-Bowl Braziers (flared cauldron + warm flame).
   const braziers: BrazierVisual[] = [];
   if (room.braziers.length > 0) {
     const brazierBaseGeo = trackGeo(
       applyStoneVertexColors(
-        new THREE.CylinderGeometry(0.36, 0.24, 0.85, 8),
+        new THREE.CylinderGeometry(0.46, 0.22, 0.78, 8),
         '#6e4d26',
-        '#d9a441',
+        '#e3ad44',
         0.05,
       ),
     );
     const brazierBaseInst = new THREE.InstancedMesh(brazierBaseGeo, brassMat, room.braziers.length);
     const bDummy = new THREE.Object3D();
 
-    const brazierFlameGeo = trackGeo(new THREE.OctahedronGeometry(0.22, 0));
-    const brazierHaloGeo = trackGeo(new THREE.SphereGeometry(0.46, 12, 10));
-    const brazierFlameMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffe078' }));
+    const brazierFlameGeo = trackGeo(new THREE.ConeGeometry(0.26, 0.56, 6));
+    const brazierHaloGeo = trackGeo(new THREE.SphereGeometry(0.5, 10, 8));
+    const brazierFlameMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffd864' }));
     const brazierHaloMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: '#ff9d38',
+        color: '#ff8a24',
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.3,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
@@ -706,16 +987,16 @@ export function buildChamberVisuals(
 
     for (let i = 0; i < room.braziers.length; i++) {
       const b = room.braziers[i]!;
-      bDummy.position.set(b.x, 0.44, b.z);
+      bDummy.position.set(b.x, 0.42, b.z);
       bDummy.updateMatrix();
       brazierBaseInst.setMatrixAt(i, bDummy.matrix);
 
       const flameMesh = new THREE.Mesh(brazierFlameGeo, brazierFlameMat);
-      flameMesh.position.set(b.x, 1.06, b.z);
+      flameMesh.position.set(b.x, 1.02, b.z);
       group.add(flameMesh);
 
       const haloMesh = new THREE.Mesh(brazierHaloGeo, brazierHaloMat);
-      haloMesh.position.set(b.x, 1.06, b.z);
+      haloMesh.position.set(b.x, 0.98, b.z);
       group.add(haloMesh);
 
       braziers.push({ id: b.id, flameMesh, haloMesh });
@@ -787,6 +1068,9 @@ export function buildChamberVisuals(
   return {
     group,
     shrines,
+    crystals,
+    obelisks,
+    glyphs,
     braziers,
     hazards,
     doorPortcullis,
@@ -796,6 +1080,7 @@ export function buildChamberVisuals(
     dispose(): void {
       for (let i = 0; i < geometries.length; i++) geometries[i]!.dispose();
       for (let i = 0; i < materials.length; i++) materials[i]!.dispose();
+      for (let i = 0; i < textures.length; i++) textures[i]!.dispose();
     },
   };
 }

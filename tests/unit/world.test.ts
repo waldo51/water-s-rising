@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../../src/game/Events.ts';
+import { createPRNG } from '../../src/game/PRNG.ts';
+import { spawnChamberEnemies } from '../../src/game/EnemyAI.ts';
+import { generateRoom } from '../../src/game/RoomGen.ts';
 import {
   DASH_IFRAME_SEC,
   FIXED_DT,
@@ -10,10 +13,22 @@ import {
 } from '../../src/game/State.ts';
 import { createWorld, stepWorld } from '../../src/game/World.ts';
 
+function createArenaWorld(seed = 101) {
+  const world = createWorld(seed, 'playing');
+  world.room = generateRoom(seed, 3); // cursed_arena with lurker + wraith
+  world.chamberIndex = 3;
+  const spawned = spawnChamberEnemies(world.room, 3, createPRNG(seed + 9), 10);
+  world.enemies = spawned.enemies;
+  world.player.x = world.room.spawnX;
+  world.player.z = world.room.spawnZ;
+  return world;
+}
+
 describe('World headless simulation mechanics', () => {
-  it('starts in title state and ignites seamlessly on first tap', () => {
+  it('starts in calm 0-enemy title sanctuary and ignites seamlessly on first tap', () => {
     const world = createWorld(42, 'title');
     expect(world.phase).toBe('title');
+    expect(world.enemies.length).toBe(0);
 
     const idleEvents = stepWorld(world, createEmptyIntent(), FIXED_DT);
     expect(world.phase).toBe('title');
@@ -28,9 +43,8 @@ describe('World headless simulation mechanics', () => {
     ).toBe(true);
   });
 
-  it('moves the player smoothly and clamps strictly inside chamber walls', () => {
+  it('moves the player smoothly, marks movement discovered, and clamps inside chamber walls', () => {
     const world = createWorld(42, 'playing');
-    world.enemies = [];
 
     const moveNorth = { ...createEmptyIntent(), moveX: 0, moveZ: -1 };
     const startZ = world.player.z;
@@ -38,8 +52,8 @@ describe('World headless simulation mechanics', () => {
       stepWorld(world, moveNorth, FIXED_DT);
     }
     expect(world.player.z).toBeLessThan(startZ);
+    expect(world.discovered.moved).toBe(true);
 
-    // Drive hard into the corner for 5 seconds and assert no out-of-bounds tunneling.
     const driveCorner = { ...createEmptyIntent(), moveX: 2, moveZ: -2 };
     for (let i = 0; i < 300; i++) {
       stepWorld(world, driveCorner, FIXED_DT);
@@ -52,7 +66,6 @@ describe('World headless simulation mechanics', () => {
 
   it('grants 250ms i-frames, emits RippleSpawned strength 1.0, and recharges dash', () => {
     const world = createWorld(42, 'playing');
-    world.enemies = [];
 
     const dashIntent = {
       ...createEmptyIntent(),
@@ -64,6 +77,7 @@ describe('World headless simulation mechanics', () => {
 
     expect(world.player.iFrameTimer).toBeCloseTo(DASH_IFRAME_SEC, 5);
     expect(world.player.dashReady).toBe(false);
+    expect(world.discovered.dashed).toBe(true);
     expect(events.some((e) => e.type === 'DashTriggered')).toBe(true);
     expect(
       events.some(
@@ -84,7 +98,7 @@ describe('World headless simulation mechanics', () => {
   });
 
   it('stuns and banishes enemies with Lantern Pulse and expands light on Hold', () => {
-    const world = createWorld(42, 'playing');
+    const world = createArenaWorld(42);
     const enemy = world.enemies[0]!;
     enemy.x = world.player.x;
     enemy.z = world.player.z - 2.0;
@@ -97,20 +111,20 @@ describe('World headless simulation mechanics', () => {
       FIXED_DT,
     );
     expect(world.player.holdingLantern).toBe(true);
+    expect(world.discovered.heldLantern).toBe(true);
     expect(world.player.lightRadius).toBeGreaterThan(baseRadius);
     expect(holdEvents.some((e) => e.type === 'LanternHoldChanged' && e.active)).toBe(true);
     expect(enemy.aiState).toBe('stunned');
 
-    // Release hold and cast two pulses to banish the enemy.
     const pulseEvents1 = stepWorld(
       world,
       { ...createEmptyIntent(), pulse: true, pulseDirX: 0, pulseDirZ: 0 },
       FIXED_DT,
     );
     expect(pulseEvents1.some((e) => e.type === 'LanternPulse')).toBe(true);
+    expect(world.discovered.pulsed).toBe(true);
     expect(enemy.hp).toBe(1);
 
-    // Wait out pulse cooldown, reposition enemy close, and finish it.
     for (let i = 0; i < 40; i++) {
       stepWorld(world, createEmptyIntent(), FIXED_DT);
     }
@@ -127,14 +141,13 @@ describe('World headless simulation mechanics', () => {
   });
 
   it('telegraphs enemy lunges, damages unprotected players, and respects dash i-frames', () => {
-    const world = createWorld(101, 'playing');
+    const world = createArenaWorld(101);
     const lurker = world.enemies.find((e) => e.archetype === 'lurker')!;
     lurker.x = world.player.x;
     lurker.z = world.player.z - 2.2;
     lurker.stateTimer = 0;
     world.enemies = [lurker];
 
-    // Step until lurker telegraphs and lunges.
     const allEvents: GameEvent[] = [];
     for (let i = 0; i < 75; i++) {
       allEvents.push(...stepWorld(world, createEmptyIntent(), FIXED_DT));
@@ -143,8 +156,7 @@ describe('World headless simulation mechanics', () => {
     expect(allEvents.some((e) => e.type === 'EnemyLunge')).toBe(true);
     expect(allEvents.some((e) => e.type === 'PlayerDamaged')).toBe(true);
 
-    // Now test i-frames blocking Wraith surge damage.
-    const wraithWorld = createWorld(202, 'playing');
+    const wraithWorld = createArenaWorld(202);
     const wraith = wraithWorld.enemies.find((e) => e.archetype === 'wraith')!;
     wraith.x = wraithWorld.player.x;
     wraith.z = wraithWorld.player.z - 1.8;
@@ -163,11 +175,10 @@ describe('World headless simulation mechanics', () => {
     expect(wraithWorld.player.fuel).toBeGreaterThan(fuelBefore - 1);
   });
 
-  it('lights shrine runes sequentially, unlocks the archway, claims braziers, and advances chambers', () => {
+  it('completes sanctuary shrine + resonance crystal, unlocks archway, and transitions to chamber 1', () => {
     const world = createWorld(42, 'playing');
-    world.enemies = [];
 
-    // Claim a brazier first after spending some fuel.
+    // Claim a fire-bowl brazier.
     const brazier = world.room.braziers[0]!;
     world.player.fuel = 50;
     world.player.x = brazier.x;
@@ -175,6 +186,19 @@ describe('World headless simulation mechanics', () => {
     const brazierEvents = stepWorld(world, createEmptyIntent(), FIXED_DT);
     expect(brazierEvents.some((e) => e.type === 'BrazierClaimed')).toBe(true);
     expect(world.player.fuel).toBeGreaterThan(60);
+
+    // Strike the Resonance Crystal with a Lantern Pulse.
+    const crystal = world.room.crystals[0]!;
+    world.player.x = crystal.x;
+    world.player.z = crystal.z + 1.5;
+    const crystalEvents = stepWorld(
+      world,
+      { ...createEmptyIntent(), pulse: true, pulseDirX: 0, pulseDirZ: -1 },
+      FIXED_DT,
+    );
+    expect(crystalEvents.some((e) => e.type === 'CrystalResonated')).toBe(true);
+    expect(crystal.locked).toBe(true);
+    expect(world.doorUnlocked).toBe(false); // Shrine still needed!
 
     // Stand on the chamber shrine until all 4 runes light and the exit unlocks.
     const shrine = world.room.shrines[0]!;
@@ -192,24 +216,80 @@ describe('World headless simulation mechanics', () => {
     expect(shrineEvents.some((e) => e.type === 'DoorUnlocked')).toBe(true);
     expect(world.doorUnlocked).toBe(true);
 
-    // Step through the unlocked north archway to enter chamber 1.
+    // Step through the unlocked north archway to enter chamber 1 (tide_crossing).
     world.player.x = world.room.exitX;
     world.player.z = world.room.exitZ;
     const transitionEvents = stepWorld(world, createEmptyIntent(), FIXED_DT);
     expect(
-      transitionEvents.some((e) => e.type === 'ChamberEntered' && e.chamberIndex === 1),
+      transitionEvents.some(
+        (e) => e.type === 'ChamberEntered' && e.chamberIndex === 1 && e.archetype === 'tide_crossing',
+      ),
     ).toBe(true);
     expect(world.chamberIndex).toBe(1);
     expect(world.stats.chambersCleared).toBe(1);
   });
 
+  it('solves timed Prism Puzzle (crystals fade if slow, lock permanently when all ring)', () => {
+    const world = createWorld(42, 'playing');
+    world.room = generateRoom(42, 2); // prism_puzzle (3 timed crystals, 0 enemies)
+    world.enemies = [];
+
+    const c0 = world.room.crystals[0]!;
+    world.player.x = c0.x;
+    world.player.z = c0.z + 1.2;
+    stepWorld(world, { ...createEmptyIntent(), pulse: true, pulseDirX: 0, pulseDirZ: -1 }, FIXED_DT);
+    expect(c0.lit).toBe(true);
+    expect(c0.locked).toBe(false);
+
+    // Let timer expire -> CrystalFaded fires.
+    let faded = false;
+    for (let i = 0; i < 750; i++) {
+      world.player.fuel = 100;
+      const ev = stepWorld(world, createEmptyIntent(), FIXED_DT);
+      if (ev.some((e) => e.type === 'CrystalFaded')) {
+        faded = true;
+        break;
+      }
+    }
+    expect(faded).toBe(true);
+    expect(c0.lit).toBe(false);
+
+    // Now strike all 3 crystals rapidly -> they lock permanently and unlock the door!
+    for (const c of world.room.crystals) {
+      world.player.x = c.x;
+      world.player.z = c.z + 1.0;
+      world.player.pulseCooldown = 0;
+      world.player.fuel = 100;
+      stepWorld(world, { ...createEmptyIntent(), pulse: true, pulseDirX: 0, pulseDirZ: -1 }, FIXED_DT);
+    }
+    expect(world.room.crystals.every((c) => c.locked)).toBe(true);
+    expect(world.doorUnlocked).toBe(true);
+  });
+
+  it('solves Sun-Dial Obelisk puzzle faster when raising lantern (Press & Hold)', () => {
+    const world = createWorld(42, 'playing');
+    world.room = generateRoom(42, 4); // sun_dial_puzzle (2 obelisks, 0 enemies)
+    world.enemies = [];
+
+    for (const obelisk of world.room.obelisks) {
+      world.player.x = obelisk.x;
+      world.player.z = obelisk.z + 1.4;
+      for (let i = 0; i < 120; i++) {
+        world.player.fuel = 100;
+        stepWorld(world, { ...createEmptyIntent(), holdLantern: true }, FIXED_DT);
+      }
+      expect(obelisk.activated).toBe(true);
+    }
+    expect(world.doorUnlocked).toBe(true);
+  });
+
   it('escalates rising water pressure, handles extinguishment, and seamlessly restarts on tap', () => {
     const world = createWorld(42, 'playing');
-    world.enemies = [];
+    world.chamberIndex = 1;
     const initialWater = world.waterLevel;
 
     let sawSurge = false;
-    for (let i = 0; i < 1300; i++) {
+    for (let i = 0; i < 1400; i++) {
       const ev = stepWorld(world, createEmptyIntent(), FIXED_DT);
       if (ev.some((e) => e.type === 'WaterSurge')) sawSurge = true;
     }
@@ -220,13 +300,11 @@ describe('World headless simulation mechanics', () => {
     );
     expect(getWaterDepthAt(world, 0, 0)).toBeGreaterThanOrEqual(0);
 
-    // Drain lantern completely and verify extinguishment + restart flow.
     world.player.fuel = 0.01;
     const extEvents = stepWorld(world, createEmptyIntent(), FIXED_DT);
     expect(world.phase).toBe('extinguished');
     expect(extEvents.some((e) => e.type === 'PlayerExtinguished')).toBe(true);
 
-    // Advance past brief settle delay, then tap to ignite a fresh run.
     for (let i = 0; i < 45; i++) {
       stepWorld(world, createEmptyIntent(), FIXED_DT);
     }

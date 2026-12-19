@@ -181,6 +181,8 @@ async function bootstrap(): Promise<void> {
             const type = reusableEvents[i]!.type;
             if (
               type === 'ShrineActivated' ||
+              type === 'CrystalResonated' ||
+              type === 'ObeliskCharged' ||
               type === 'DoorUnlocked' ||
               type === 'ChamberEntered'
             ) {

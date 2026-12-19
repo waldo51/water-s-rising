@@ -14,6 +14,13 @@ export type EnemyArchetype = 'lurker' | 'wraith';
 
 export type UpgradeId = 'flame_vigor' | 'tidal_dash' | 'solar_pulse' | 'deep_sight';
 
+export type RoomArchetype =
+  | 'courtyard_sanctuary'
+  | 'tide_crossing'
+  | 'prism_puzzle'
+  | 'cursed_arena'
+  | 'sun_dial_puzzle';
+
 export type GameEvent =
   | { type: 'LanternIgnited'; x: number; z: number }
   | { type: 'RippleSpawned'; x: number; z: number; strength: number; kind: RippleKind }
@@ -44,8 +51,11 @@ export type GameEvent =
       z: number;
     }
   | { type: 'ShrineActivated'; shrineId: number; upgrade: UpgradeId; x: number; z: number }
+  | { type: 'CrystalResonated'; crystalId: number; litCount: number; totalCount: number; x: number; z: number }
+  | { type: 'CrystalFaded'; crystalId: number; x: number; z: number }
+  | { type: 'ObeliskCharged'; obeliskId: number; x: number; z: number }
   | { type: 'BrazierClaimed'; brazierId: number; fuelRestored: number; x: number; z: number }
   | { type: 'DoorUnlocked'; x: number; z: number }
-  | { type: 'ChamberEntered'; chamberIndex: number; seed: number }
+  | { type: 'ChamberEntered'; chamberIndex: number; seed: number; archetype: RoomArchetype }
   | { type: 'WaterSurge'; level: number; pressure: number }
   | { type: 'PlayerExtinguished'; chamberIndex: number; x: number; z: number };

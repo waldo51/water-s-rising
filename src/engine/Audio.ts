@@ -245,6 +245,22 @@ export class ProceduralAudioEngine {
           this.playTone(659.25, 659.25, 0.72, 'sine', 0.12, 0);
           this.playHapticThump(0.035, 64, 0.28);
           break;
+        case 'CrystalResonated': {
+          const pitchStep = Math.max(0, Math.min(SHRINE_RUNE_FREQS.length - 1, ev.litCount));
+          const freq = SHRINE_RUNE_FREQS[pitchStep]! * 1.5;
+          this.playTone(freq, freq * 1.008, 0.58, 'sine', 0.18, 0);
+          this.playTone(freq * 2.0, freq * 1.99, 0.42, 'triangle', 0.08, 0);
+          this.playHapticThump(0.025, 82, 0.18);
+          break;
+        }
+        case 'CrystalFaded':
+          this.playTone(392, 246.94, 0.35, 'sine', 0.11, 0);
+          break;
+        case 'ObeliskCharged':
+          this.playTone(329.63, 493.88, 0.65, 'triangle', 0.16, 0);
+          this.playTone(659.25, 987.77, 0.7, 'sine', 0.14, 0);
+          this.playHapticThump(0.035, 66, 0.26);
+          break;
         case 'BrazierClaimed':
           this.playTone(392, 587.3, 0.26, 'sine', 0.14, 0);
           break;

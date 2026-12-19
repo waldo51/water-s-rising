@@ -137,9 +137,12 @@ describe('Tier 3 Integration: SaveManager (IndexedDB) & ProceduralAudioEngine', 
       { type: 'PlayerDamaged', amount: 18, remainingFuel: 40, x: 0, z: 0 },
       { type: 'ShrineProgress', shrineId: 1, litRunes: 2, totalRunes: 4, x: 0, z: 0 },
       { type: 'ShrineActivated', shrineId: 1, upgrade: 'flame_vigor', x: 0, z: 0 },
+      { type: 'CrystalResonated', crystalId: 301, litCount: 1, totalCount: 3, x: 2, z: 0 },
+      { type: 'CrystalFaded', crystalId: 301, x: 2, z: 0 },
+      { type: 'ObeliskCharged', obeliskId: 401, x: -2, z: 0 },
       { type: 'BrazierClaimed', brazierId: 100, fuelRestored: 24, x: 0, z: 0 },
       { type: 'DoorUnlocked', x: 0, z: -6 },
-      { type: 'ChamberEntered', chamberIndex: 1, seed: 123 },
+      { type: 'ChamberEntered', chamberIndex: 1, seed: 123, archetype: 'tide_crossing' },
       { type: 'PlayerExtinguished', chamberIndex: 1, x: 0, z: 0 },
     ];
 

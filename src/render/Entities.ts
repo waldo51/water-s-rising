@@ -329,8 +329,9 @@ export class EntityRenderer {
   private readonly dashWakeMat: THREE.MeshBasicMaterial;
   private dashWakeAge = 10;
 
-  // Diegetic upgrade orbitals around lantern
-  private readonly orbitalMeshes: THREE.Mesh[] = [];
+  // Diegetic color-coded upgrade orbitals around lantern (instanced = 1 draw call!)
+  private readonly orbitalInst: THREE.InstancedMesh;
+  private readonly orbitalColors: THREE.Color[] = [];
 
   // Lantern pulse wave ring
   private readonly pulseWave: THREE.Mesh;
@@ -439,15 +440,19 @@ export class EntityRenderer {
 
     this.playerGroup.add(this.lanternPivot);
 
-    // Diegetic upgrade rune orbitals.
-    const orbGeo = trackGeo(new THREE.OctahedronGeometry(0.06, 0));
-    const orbMat = trackMat(new THREE.MeshBasicMaterial({ color: '#5effe4' }));
+    // Diegetic color-coded upgrade orbitals (1 instanced draw call instead of 8!).
+    const orbGeo = trackGeo(new THREE.OctahedronGeometry(0.068, 0));
+    const orbMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+    this.orbitalInst = new THREE.InstancedMesh(orbGeo, orbMat, MAX_ORBITALS);
+    this.dummy.scale.set(0, 0, 0);
+    this.dummy.updateMatrix();
     for (let i = 0; i < MAX_ORBITALS; i++) {
-      const orb = new THREE.Mesh(orbGeo, orbMat);
-      orb.visible = false;
-      this.playerGroup.add(orb);
-      this.orbitalMeshes.push(orb);
+      this.orbitalInst.setMatrixAt(i, this.dummy.matrix);
+      this.orbitalInst.setColorAt(i, this.warmGold);
     }
+    this.orbitalInst.instanceMatrix.needsUpdate = true;
+    this.orbitalInst.visible = false;
+    this.playerGroup.add(this.orbitalInst);
 
     // Contact shadow blob (warm deep teal shadow, zero shadow-map GPU cost).
     this.shadowDiscGeo = trackGeo(new THREE.CircleGeometry(0.56, 14));
@@ -614,19 +619,30 @@ export class EntityRenderer {
         }
       } else if (ev.type === 'DashRecharged') {
         this.dashWakeAge = 0;
-      } else if (ev.type === 'LanternIgnited' || ev.type === 'ShrineActivated') {
-        for (let k = 0; k < 14; k++) {
-          const a = (k / 14) * Math.PI * 2;
+      } else if (
+        ev.type === 'LanternIgnited' ||
+        ev.type === 'ShrineActivated' ||
+        ev.type === 'CrystalResonated' ||
+        ev.type === 'ObeliskCharged' ||
+        ev.type === 'BrazierClaimed'
+      ) {
+        const count = ev.type === 'BrazierClaimed' ? 10 : 14;
+        const color =
+          ev.type === 'LanternIgnited' || ev.type === 'BrazierClaimed' || ev.type === 'ObeliskCharged'
+            ? '#ffd966'
+            : '#58ffe4';
+        for (let k = 0; k < count; k++) {
+          const a = (k / count) * Math.PI * 2;
           this.spawnParticle(
             ev.x,
-            0.75,
+            0.85,
             ev.z,
-            Math.cos(a) * 2.6,
-            2.1 + (k % 4) * 0.5,
-            Math.sin(a) * 2.6,
-            0.65,
-            1.25,
-            ev.type === 'LanternIgnited' ? '#ffd978' : '#58ffe4',
+            Math.cos(a) * 2.4,
+            2.1 + (k % 4) * 0.45,
+            Math.sin(a) * 2.4,
+            0.6,
+            1.2,
+            color,
           );
         }
       } else if (ev.type === 'EnemyBanished') {
@@ -803,24 +819,48 @@ export class EntityRenderer {
       this.dashWakeMat.opacity = 0;
     }
 
-    // Diegetic upgrade orbitals around player.
-    const totalUpgrades = Math.min(
-      MAX_ORBITALS,
-      state.upgrades.flame_vigor +
-        state.upgrades.tidal_dash +
-        state.upgrades.solar_pulse +
-        state.upgrades.deep_sight,
-    );
-    for (let i = 0; i < MAX_ORBITALS; i++) {
-      const orb = this.orbitalMeshes[i]!;
-      if (i < totalUpgrades && state.phase === 'playing') {
-        orb.visible = true;
-        const a = timeSec * 2.1 + (i / Math.max(1, totalUpgrades)) * Math.PI * 2;
-        orb.position.set(Math.cos(a) * 0.72, 1.25 + Math.sin(a * 2) * 0.1, Math.sin(a) * 0.72);
-        orb.rotation.y = timeSec * 3;
-      } else {
-        orb.visible = false;
+    // Diegetic color-coded upgrade orbitals (gold = flame, cyan = dash, yellow = pulse, mint = sight).
+    this.orbitalColors.length = 0;
+    for (let k = 0; k < state.upgrades.flame_vigor; k++) {
+      this.orbitalColors.push(new THREE.Color('#ffbd4a'));
+    }
+    for (let k = 0; k < state.upgrades.tidal_dash; k++) {
+      this.orbitalColors.push(new THREE.Color('#5ceeff'));
+    }
+    for (let k = 0; k < state.upgrades.solar_pulse; k++) {
+      this.orbitalColors.push(new THREE.Color('#fff275'));
+    }
+    for (let k = 0; k < state.upgrades.deep_sight; k++) {
+      this.orbitalColors.push(new THREE.Color('#7dffbe'));
+    }
+    const totalUpgrades = Math.min(MAX_ORBITALS, this.orbitalColors.length);
+    if (totalUpgrades > 0 && state.phase === 'playing') {
+      this.orbitalInst.visible = true;
+      for (let i = 0; i < MAX_ORBITALS; i++) {
+        if (i < totalUpgrades) {
+          const a = timeSec * 2.2 + (i / totalUpgrades) * Math.PI * 2;
+          this.dummy.position.set(
+            Math.cos(a) * 0.72,
+            1.28 + Math.sin(a * 2) * 0.1,
+            Math.sin(a) * 0.72,
+          );
+          this.dummy.rotation.set(0, timeSec * 3, 0);
+          this.dummy.scale.setScalar(1);
+          this.dummy.updateMatrix();
+          this.orbitalInst.setMatrixAt(i, this.dummy.matrix);
+          this.orbitalInst.setColorAt(i, this.orbitalColors[i]!);
+        } else {
+          this.dummy.scale.set(0, 0, 0);
+          this.dummy.updateMatrix();
+          this.orbitalInst.setMatrixAt(i, this.dummy.matrix);
+        }
       }
+      this.orbitalInst.instanceMatrix.needsUpdate = true;
+      if (this.orbitalInst.instanceColor) {
+        this.orbitalInst.instanceColor.needsUpdate = true;
+      }
+    } else {
+      this.orbitalInst.visible = false;
     }
 
     // Lantern pulse shockwave mesh.

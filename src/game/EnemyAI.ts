@@ -71,13 +71,13 @@ export function spawnChamberEnemies(
   rng: PRNG,
   nextEntityId: number,
 ): { enemies: EnemyEntity[]; nextEntityId: number } {
-  const targetCount = Math.min(MAX_ENEMIES_PER_CHAMBER, 2 + chamberIndex);
+  const targetCount = Math.min(MAX_ENEMIES_PER_CHAMBER, Math.max(0, room.enemyBudget));
   const enemies: EnemyEntity[] = [];
   let idCounter = nextEntityId;
 
   for (let i = 0; i < targetCount; i++) {
     const archetype: EnemyArchetype =
-      i === 0 ? 'lurker' : i % 2 === 1 && chamberIndex >= 0 ? 'wraith' : 'lurker';
+      i === 0 ? 'lurker' : i % 2 === 1 && chamberIndex >= 1 ? 'wraith' : 'lurker';
 
     let ex = 0;
     let ez = -room.halfDepth + 3.2;

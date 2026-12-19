@@ -150,9 +150,13 @@ export class SanctumScene {
         this.triggerMicroShake(0.14, 0.055);
       } else if (ev.type === 'PlayerDamaged') {
         this.triggerMicroShake(0.28, 0.09);
-      } else if (ev.type === 'ShrineActivated' || ev.type === 'DoorUnlocked') {
+      } else if (
+        ev.type === 'ShrineActivated' ||
+        ev.type === 'DoorUnlocked' ||
+        ev.type === 'ObeliskCharged'
+      ) {
         this.triggerMicroShake(0.18, 0.075);
-      } else if (ev.type === 'LanternPulse') {
+      } else if (ev.type === 'LanternPulse' || ev.type === 'CrystalResonated') {
         this.triggerMicroShake(0.1, 0.04);
       }
     }
@@ -209,6 +213,60 @@ export class SanctumScene {
         sVis.coreMaterial.opacity = sData.activated
           ? 0.78
           : 0.26 + sData.progress * 0.52;
+        sVis.leyLineMat.color.set(sData.activated ? '#66ffea' : '#2c8a96');
+        sVis.leyLineMat.opacity = sData.activated ? 0.85 : 0.28 + sData.progress * 0.45;
+      }
+
+      // Update Resonance Crystals & their ley-lines.
+      for (let i = 0; i < ch.crystals.length; i++) {
+        const cVis = ch.crystals[i]!;
+        const cData = state.room.crystals[i];
+        if (!cData) continue;
+        const active = cData.locked || cData.lit;
+        cVis.prismMesh.position.y = 1.32 + Math.sin(timeSec * (active ? 5.2 : 2.2) + i) * 0.09;
+        cVis.prismMesh.rotation.y = timeSec * (active ? 3.4 : 1.0) + i;
+        cVis.prismMat.color.set(
+          cData.locked ? '#6effe2' : cData.lit ? '#ffe26a' : '#45d4f5',
+        );
+        const timerRatio =
+          cData.locked
+            ? 1
+            : cData.lit && cData.maxChargeDuration > 0
+              ? Math.max(0.25, cData.chargeTimer / cData.maxChargeDuration)
+              : 0.85 + Math.sin(timeSec * 3.5 + i) * 0.12;
+        cVis.ringMesh.scale.setScalar(timerRatio);
+        cVis.ringMat.color.set(cData.locked ? '#6effe2' : cData.lit ? '#ffe26a' : '#62eaff');
+        cVis.ringMat.opacity = active ? 0.85 : 0.38;
+        cVis.leyLineMat.color.set(cData.locked ? '#6effe2' : cData.lit ? '#ffe26a' : '#2c8a96');
+        cVis.leyLineMat.opacity = active ? 0.85 : 0.28;
+      }
+
+      // Update Sun Obelisks & their solar rings/ley-lines.
+      for (let i = 0; i < ch.obelisks.length; i++) {
+        const oVis = ch.obelisks[i]!;
+        const oData = state.room.obelisks[i];
+        if (!oData) continue;
+        oVis.orbMat.color.set(oData.activated ? '#ffe678' : oData.progress > 0.05 ? '#ffbe55' : '#6f8e94');
+        const orbScale = oData.activated ? 1.3 : 0.75 + oData.progress * 0.55;
+        oVis.orbMesh.scale.setScalar(orbScale);
+        oVis.ringMesh.position.y = 0.38 + oData.progress * 1.9;
+        oVis.ringMat.opacity = oData.activated ? 0.85 : 0.35 + oData.progress * 0.5;
+        oVis.leyLineMat.color.set(oData.activated ? '#ffe278' : '#2c8a96');
+        oVis.leyLineMat.opacity = oData.activated ? 0.85 : 0.28 + oData.progress * 0.45;
+      }
+
+      // Update Diegetic Carved Floor Onboarding Glyphs (fade away once discovered!).
+      for (let i = 0; i < ch.glyphs.length; i++) {
+        const g = ch.glyphs[i]!;
+        const learned =
+          (g.kind === 'move' && state.discovered.moved) ||
+          (g.kind === 'pulse' && state.discovered.pulsed) ||
+          (g.kind === 'dash' && state.discovered.dashed) ||
+          (g.kind === 'hold' && state.discovered.heldLantern);
+        g.mesh.visible = state.phase === 'playing' && !learned;
+        if (g.mesh.visible) {
+          g.material.opacity = 0.52 + Math.sin(timeSec * 3.2 + i) * 0.18;
+        }
       }
 
       for (let i = 0; i < ch.braziers.length; i++) {
