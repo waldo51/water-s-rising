@@ -50,6 +50,10 @@ export class SanctumScene {
   private contextLost = false;
   private readonly webGpuSupported: boolean;
 
+  private readonly clearCalmColor = new THREE.Color('#1d566e');
+  private readonly clearStormColor = new THREE.Color('#11354a');
+  private readonly tmpBgColor = new THREE.Color('#1d566e');
+
   private readonly onResizeBound: () => void;
   private readonly onContextLostBound: (e: Event) => void;
   private readonly onContextRestoredBound: () => void;
@@ -64,13 +68,13 @@ export class SanctumScene {
       alpha: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setClearColor('#070d18', 1);
+    this.renderer.setClearColor('#1d566e', 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.18;
 
     this.shared = createSharedUniforms();
-    this.scene.background = new THREE.Color('#070d18');
+    this.scene.background = new THREE.Color('#1d566e');
 
     const width = Math.max(1, canvas.clientWidth || window.innerWidth);
     const height = Math.max(1, canvas.clientHeight || window.innerHeight);
@@ -170,12 +174,20 @@ export class SanctumScene {
 
     this.ensureChamberGeometry(state);
 
-    // Update shared atmospheric uniforms (fog intensifies as water pressure rises).
+    // Update shared Sea-of-Thieves atmospheric uniforms (bright sea-mist shifts stormier as water rises).
     this.shared.uTime.value = timeSec;
     this.shared.uWaterLevel.value = state.waterLevel;
-    this.shared.uFogNear.value = 9.5 - state.waterPressure * 2.4;
-    this.shared.uFogFar.value = 26.5 - state.waterPressure * 5.2;
-    this.shared.uHeightFogDensity.value = 0.24 + state.waterPressure * 0.24;
+    this.shared.uWaterPressure.value = state.waterPressure;
+    this.shared.uFogNear.value = 14.5 - state.waterPressure * 3.2;
+    this.shared.uFogFar.value = 38.0 - state.waterPressure * 8.0;
+    this.shared.uHeightFogDensity.value = 0.12 + state.waterPressure * 0.18;
+
+    this.tmpBgColor.lerpColors(this.clearCalmColor, this.clearStormColor, state.waterPressure);
+    this.shared.uFogColor.value.copy(this.tmpBgColor);
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.copy(this.tmpBgColor);
+    }
+    this.renderer.setClearColor(this.tmpBgColor, 1);
 
     // Update shrines, braziers, hazards, and sealed archway door.
     if (this.chamberVisuals) {
@@ -189,14 +201,14 @@ export class SanctumScene {
         for (let r = 0; r < sVis.runeMeshes.length; r++) {
           const isLit = r < sData.litRunes || sData.activated;
           const rMat = sVis.runeMaterials[r]!;
-          rMat.color.set(isLit ? '#46f5dc' : '#21384f');
+          rMat.color.set(isLit ? '#66ffea' : '#2b7a85');
           const shard = sVis.runeMeshes[r]!;
-          shard.position.y = (isLit ? 0.68 : 0.56) + Math.sin(timeSec * 3.0 + r) * 0.04;
+          shard.position.y = (isLit ? 0.72 : 0.6) + Math.sin(timeSec * 3.0 + r) * 0.04;
           shard.rotation.y = timeSec * (isLit ? 2.4 : 0.6) + r;
         }
         sVis.coreMaterial.opacity = sData.activated
-          ? 0.68
-          : 0.14 + sData.progress * 0.52;
+          ? 0.78
+          : 0.26 + sData.progress * 0.52;
       }
 
       for (let i = 0; i < ch.braziers.length; i++) {
@@ -223,7 +235,7 @@ export class SanctumScene {
         (targetPortcullisY - ch.doorPortcullis.position.y) * Math.min(1, dt * 4.5 + 0.05);
 
       for (let i = 0; i < ch.doorRunes.length; i++) {
-        ch.doorRunes[i]!.color.set(state.doorUnlocked ? '#54f5dc' : '#1d3042');
+        ch.doorRunes[i]!.color.set(state.doorUnlocked ? '#66ffea' : '#2b6f7a');
       }
       ch.doorBeaconMaterial.opacity = state.doorUnlocked
         ? 0.24 + Math.sin(timeSec * 3.2) * 0.06
@@ -289,6 +301,7 @@ export class SanctumScene {
     }
     this.water.dispose();
     this.entities.dispose();
+    this.shared.uStoneTex.value.dispose();
     this.renderer.dispose();
   }
 }

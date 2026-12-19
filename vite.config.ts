@@ -30,8 +30,8 @@ export default defineConfig({
         short_name: 'Waters Rising',
         description:
           'Real-time atmospheric zero-HUD roguelike set inside a submerged stone sanctum.',
-        theme_color: '#070D18',
-        background_color: '#070D18',
+        theme_color: '#1D566E',
+        background_color: '#1D566E',
         display: 'standalone',
         orientation: 'portrait',
         start_url: './',
