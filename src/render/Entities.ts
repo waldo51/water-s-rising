@@ -1,14 +1,10 @@
 import * as THREE from 'three';
 import type { EnemyArchetype, GameEvent } from '../game/Events.ts';
 import type { WorldState } from '../game/State.ts';
-import {
-  applyStoneVertexColors,
-  createSanctumMaterial,
-  type SanctumSharedUniforms,
-} from './Assets.ts';
+import { applyStoneVertexColors, type SanctumSharedUniforms } from './Assets.ts';
 
 const PARTICLE_POOL_SIZE = 72;
-const RAIN_COUNT = 120;
+const RAIN_COUNT = 110;
 const MAX_ORBITALS = 8;
 
 interface PooledParticle {
@@ -29,37 +25,15 @@ interface EnemyVisual {
   id: number;
   archetype: EnemyArchetype;
   group: THREE.Group;
-  material: THREE.ShaderMaterial;
+  material: THREE.MeshStandardMaterial;
   eyeMaterial: THREE.MeshBasicMaterial;
   telegraphRing: THREE.Mesh;
   telegraphRingMat: THREE.MeshBasicMaterial;
 }
 
-const HALO_VERTEX_SHADER = /* glsl */ `
-  varying vec3 vNormal;
-  varying vec3 vViewDir;
-  void main() {
-    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-    vNormal = normalize(normalMatrix * normal);
-    vViewDir = normalize(-mvPos.xyz);
-    gl_Position = projectionMatrix * mvPos;
-  }
-`;
-
-const HALO_FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uColor;
-  uniform float uOpacity;
-  varying vec3 vNormal;
-  varying vec3 vViewDir;
-  void main() {
-    float center = pow(max(dot(normalize(vNormal), normalize(vViewDir)), 0.0), 2.5);
-    gl_FragColor = vec4(uColor, center * uOpacity);
-  }
-`;
-
 /**
  * Merges multiple non-indexed vertex-colored geometries into a single BufferGeometry
- * so rich stylized multi-part silhouettes cost only 1 draw call!
+ * so rich stylized multi-part PBR silhouettes cost only 1 draw call!
  */
 function mergeVertexColoredGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const nonIndexed = parts.map((g) => (g.index ? g.toNonIndexed() : g));
@@ -116,81 +90,95 @@ function mergeVertexColoredGeometries(parts: THREE.BufferGeometry[]): THREE.Buff
 }
 
 /**
- * Builds a stylized Sea-of-Thieves-inspired Corsair Lantern-Bearer silhouette
- * merged into a single rich vertex-colored mesh (coat, gold sash, leather mantle,
- * head, and jaunty brimmed explorer hat = 1 draw call!).
+ * Stylized Sea-of-Thieves Corsair Explorer silhouette merged into 1 shadow-casting PBR mesh.
  */
 function buildCorsairCharacterGeometry(): THREE.BufferGeometry {
-  // Flared sea-teal & navy adventurer greatcoat
   const coat = applyStoneVertexColors(
-    new THREE.CylinderGeometry(0.24, 0.48, 1.05, 10),
-    '#1f4f66',
-    '#347894',
+    new THREE.CylinderGeometry(0.24, 0.48, 1.04, 12),
+    '#1b4c63',
+    '#347d99',
     0.03,
   );
   coat.translate(0, 0.56, 0);
 
-  // Warm crimson-gold waist sash
   const sash = applyStoneVertexColors(
-    new THREE.CylinderGeometry(0.29, 0.31, 0.16, 10),
-    '#b53b32',
-    '#e35d42',
+    new THREE.CylinderGeometry(0.29, 0.31, 0.16, 12),
+    '#c43c32',
+    '#ef6345',
     0.02,
   );
   sash.translate(0, 0.84, 0);
 
-  // Weathered leather shoulder mantle & collar
   const mantle = applyStoneVertexColors(
-    new THREE.CylinderGeometry(0.22, 0.42, 0.34, 10),
-    '#6b4428',
-    '#a36c42',
+    new THREE.CylinderGeometry(0.23, 0.44, 0.35, 12),
+    '#73482b',
+    '#b57848',
     0.03,
   );
   mantle.translate(0, 1.12, 0);
 
-  // Head
+  // Flowing back adventurer cloak hem
+  const backCape = applyStoneVertexColors(
+    new THREE.BoxGeometry(0.46, 0.72, 0.08),
+    '#143b4d',
+    '#27627a',
+    0.02,
+  );
+  backCape.rotateX(0.22);
+  backCape.translate(0, 0.72, 0.28);
+
   const head = applyStoneVertexColors(
-    new THREE.SphereGeometry(0.22, 10, 8),
-    '#c79572',
-    '#e6b995',
+    new THREE.SphereGeometry(0.22, 12, 10),
+    '#cf9b76',
+    '#f0c29e',
     0.02,
   );
   head.translate(0, 1.44, 0);
 
-  // Broad-brimmed explorer/corsair hat brim
+  // Jaunty curved-brim corsair hat
   const hatBrim = applyStoneVertexColors(
-    new THREE.CylinderGeometry(0.46, 0.50, 0.06, 9),
-    '#3a2a24',
-    '#5e4335',
+    new THREE.CylinderGeometry(0.48, 0.52, 0.06, 12),
+    '#3e2b24',
+    '#664838',
     0.03,
   );
   hatBrim.rotateX(-0.12);
   hatBrim.translate(0, 1.60, -0.02);
 
-  // Hat crown + golden band
   const hatBand = applyStoneVertexColors(
-    new THREE.CylinderGeometry(0.24, 0.26, 0.08, 9),
-    '#c98f28',
-    '#ffd166',
+    new THREE.CylinderGeometry(0.24, 0.26, 0.08, 12),
+    '#d99c2b',
+    '#ffda70',
     0.02,
   );
   hatBand.rotateX(-0.12);
   hatBand.translate(0, 1.66, -0.03);
 
   const hatCrown = applyStoneVertexColors(
-    new THREE.CylinderGeometry(0.18, 0.25, 0.24, 9),
-    '#423029',
-    '#6b4e3e',
+    new THREE.CylinderGeometry(0.18, 0.25, 0.25, 12),
+    '#47332b',
+    '#755442',
     0.03,
   );
   hatCrown.rotateX(-0.12);
   hatCrown.translate(0, 1.78, -0.04);
 
-  // Outstretched right arm holding the brass lantern
+  // Feather plume tucked into the hat band!
+  const plume = applyStoneVertexColors(
+    new THREE.ConeGeometry(0.06, 0.36, 5),
+    '#d9483b',
+    '#ff9d52',
+    0.02,
+  );
+  plume.rotateZ(-0.48);
+  plume.rotateX(-0.2);
+  plume.translate(0.26, 1.84, 0.02);
+
+  // Outstretched arm holding the brass lantern
   const arm = applyStoneVertexColors(
-    new THREE.CylinderGeometry(0.08, 0.10, 0.48, 6),
-    '#2a627a',
-    '#3d819e',
+    new THREE.CylinderGeometry(0.08, 0.10, 0.5, 8),
+    '#28627a',
+    '#3f87a6',
     0.02,
   );
   arm.rotateZ(-0.65);
@@ -201,61 +189,57 @@ function buildCorsairCharacterGeometry(): THREE.BufferGeometry {
     coat,
     sash,
     mantle,
+    backCape,
     head,
     hatBrim,
     hatBand,
     hatCrown,
+    plume,
     arm,
   ]);
 }
 
-/**
- * Builds a stylized Coral-Crusted Reef Stalker (Lurker) in 1 draw call:
- * sculpted carapace, jaw snout, and jagged luminous coral dorsal crest.
- */
 function buildReefStalkerGeometry(): THREE.BufferGeometry {
   const torso = applyStoneVertexColors(
-    new THREE.DodecahedronGeometry(0.46, 0),
-    '#1b4c5e',
-    '#328594',
+    new THREE.DodecahedronGeometry(0.46, 1),
+    '#164d5e',
+    '#34919e',
     0.05,
   );
   torso.scale(1.05, 0.68, 1.38);
   torso.translate(0, 0.42, 0);
 
-  // Armored forward brow / snout
   const snout = applyStoneVertexColors(
-    new THREE.ConeGeometry(0.32, 0.52, 6),
-    '#215a6e',
-    '#439fa8',
+    new THREE.ConeGeometry(0.32, 0.54, 7),
+    '#1d5d70',
+    '#49aab3',
     0.04,
   );
   snout.rotateX(Math.PI * 0.5);
   snout.translate(0, 0.38, 0.62);
 
-  // Vibrant coral-orange jagged dorsal fin spines (pops against turquoise water!)
   const spineA = applyStoneVertexColors(
-    new THREE.ConeGeometry(0.14, 0.42, 5),
-    '#d9483b',
-    '#ff8855',
+    new THREE.ConeGeometry(0.14, 0.44, 5),
+    '#e04c3b',
+    '#ff945e',
     0.04,
   );
   spineA.rotateX(-0.28);
   spineA.translate(0, 0.78, 0.12);
 
   const spineB = applyStoneVertexColors(
-    new THREE.ConeGeometry(0.12, 0.36, 5),
-    '#cc3c38',
-    '#ff7448',
+    new THREE.ConeGeometry(0.12, 0.38, 5),
+    '#d63f38',
+    '#ff7a4d',
     0.04,
   );
   spineB.rotateX(-0.42);
   spineB.translate(0, 0.72, -0.25);
 
   const tailFin = applyStoneVertexColors(
-    new THREE.ConeGeometry(0.22, 0.48, 5),
-    '#184556',
-    '#ff704a',
+    new THREE.ConeGeometry(0.22, 0.5, 5),
+    '#154657',
+    '#ff7a52',
     0.04,
   );
   tailFin.rotateX(-Math.PI * 0.55);
@@ -264,40 +248,35 @@ function buildReefStalkerGeometry(): THREE.BufferGeometry {
   return mergeVertexColoredGeometries([torso, snout, spineA, spineB, tailFin]);
 }
 
-/**
- * Builds a Sea-of-Thieves-inspired Cursed Spectral Phantom (Wraith) in 1 draw call:
- * floating tattered sea-emerald coat, ghostly shoulders, and cursed captain crown.
- */
 function buildSpectralWraithGeometry(): THREE.BufferGeometry {
   const cloak = applyStoneVertexColors(
-    new THREE.ConeGeometry(0.46, 1.48, 8),
-    '#155e59',
-    '#34c9a8',
+    new THREE.ConeGeometry(0.46, 1.5, 10),
+    '#12665e',
+    '#42e0ba',
     0.05,
   );
   cloak.translate(0, 0.85, 0);
 
   const shoulders = applyStoneVertexColors(
-    new THREE.BoxGeometry(0.86, 0.24, 0.34),
-    '#1b786c',
-    '#52f0c8',
+    new THREE.BoxGeometry(0.88, 0.24, 0.34),
+    '#1c8779',
+    '#68ffdb',
     0.04,
   );
   shoulders.translate(0, 1.38, 0);
 
   const skull = applyStoneVertexColors(
-    new THREE.DodecahedronGeometry(0.24, 0),
-    '#7cfce0',
-    '#d8fff5',
+    new THREE.DodecahedronGeometry(0.24, 1),
+    '#94ffea',
+    '#e8fff9',
     0.03,
   );
   skull.translate(0, 1.66, 0.04);
 
-  // Floating cursed captain tricorn/crown crest
   const crown = applyStoneVertexColors(
-    new THREE.CylinderGeometry(0.36, 0.26, 0.22, 5),
-    '#1c454a',
-    '#4be0c0',
+    new THREE.CylinderGeometry(0.36, 0.26, 0.22, 6),
+    '#1a4a50',
+    '#5ef5d4',
     0.04,
   );
   crown.translate(0, 1.90, 0);
@@ -306,9 +285,9 @@ function buildSpectralWraithGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Renders the Corsair lantern-bearer, brass lantern flame, upgrade orbitals,
- * Reef Stalker & Spectral Wraith enemies, lantern pulse shockwave,
- * camera-safe storm spray/rain, and a zero-allocation splash/ember particle pool.
+ * Renders the PBR shadow-casting Corsair explorer, dynamic lantern PointLight + HDR flame,
+ * color-coded upgrade orbitals, PBR Reef Stalkers & Spectral Wraiths,
+ * camera-safe storm spray, and zero-allocation HDR particle pool.
  */
 export class EntityRenderer {
   readonly group = new THREE.Group();
@@ -316,37 +295,28 @@ export class EntityRenderer {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
 
-  // Player meshes
   private readonly playerGroup = new THREE.Group();
   private readonly characterMesh: THREE.Mesh;
   private readonly lanternPivot = new THREE.Group();
+  private readonly lanternLight: THREE.PointLight;
   private readonly flameCore: THREE.Mesh;
   private readonly flameCoreMat: THREE.MeshBasicMaterial;
-  private readonly flameHalo: THREE.Mesh;
-  private readonly flameHaloMat: THREE.ShaderMaterial;
-  private readonly contactShadow: THREE.Mesh;
   private readonly dashWakeRing: THREE.Mesh;
   private readonly dashWakeMat: THREE.MeshBasicMaterial;
   private dashWakeAge = 10;
 
-  // Diegetic color-coded upgrade orbitals around lantern (instanced = 1 draw call!)
   private readonly orbitalInst: THREE.InstancedMesh;
   private readonly orbitalColors: THREE.Color[] = [];
 
-  // Lantern pulse wave ring
   private readonly pulseWave: THREE.Mesh;
   private readonly pulseWaveMat: THREE.MeshBasicMaterial;
 
-  // Enemies keyed by entity id
   private readonly enemyMap = new Map<number, EnemyVisual>();
   private readonly lurkerGeo: THREE.BufferGeometry;
   private readonly wraithGeo: THREE.BufferGeometry;
   private readonly enemyEyeGeo: THREE.BufferGeometry;
   private readonly enemyRingGeo: THREE.BufferGeometry;
-  private readonly shadowDiscGeo: THREE.BufferGeometry;
-  private readonly shadowDiscMat: THREE.MeshBasicMaterial;
 
-  // Instanced rain & pooled particles (2 draw calls total!)
   private readonly rainMesh: THREE.InstancedMesh;
   private readonly rainMat: THREE.MeshBasicMaterial;
   private readonly rainSeeds: Float32Array;
@@ -356,10 +326,6 @@ export class EntityRenderer {
   private readonly tmpColor = new THREE.Color();
   private readonly warmGold = new THREE.Color('#ffca58');
   private readonly emberRed = new THREE.Color('#ff4522');
-  private readonly stunTint = new THREE.Color('#80f4ff');
-  private readonly lurkerRim = new THREE.Color('#66f2df');
-  private readonly wraithRim = new THREE.Color('#64ffda');
-  private readonly telegraphRim = new THREE.Color('#ff3e2e');
 
   constructor(shared: SanctumSharedUniforms) {
     this.shared = shared;
@@ -373,76 +339,80 @@ export class EntityRenderer {
       return m;
     };
 
-    // --- Corsair Lantern-Bearer ---
+    // --- PBR Corsair Lantern-Bearer ---
     const characterMat = trackMat(
-      createSanctumMaterial(shared, {
-        rimColor: '#ffe099',
-        rimStrength: 0.55,
-        useStoneTexture: false,
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.62,
+        metalness: 0.12,
       }),
     );
 
     const charGeo = trackGeo(buildCorsairCharacterGeometry());
     this.characterMesh = new THREE.Mesh(charGeo, characterMat);
+    this.characterMesh.castShadow = true;
+    this.characterMesh.receiveShadow = true;
     this.playerGroup.add(this.characterMesh);
 
-    // Ornate brass pirate lantern & multi-layered warm flame.
-    this.lanternPivot.position.set(0.42, 1.06, -0.38);
+    // Ornate metallic brass pirate lantern + real dynamic PointLight + HDR blooming flame!
+    this.lanternPivot.position.set(0.42, 1.08, -0.38);
+
+    const brassLanternMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.22,
+        metalness: 0.88,
+      }),
+    );
 
     const lanternFrameGeo = trackGeo(
       mergeVertexColoredGeometries([
         (() => {
           const cap = applyStoneVertexColors(
-            new THREE.ConeGeometry(0.15, 0.12, 6),
-            '#a87624',
-            '#ffd266',
+            new THREE.ConeGeometry(0.16, 0.13, 6),
+            '#b88224',
+            '#ffda70',
             0.03,
           );
-          cap.translate(0, 0.16, 0);
+          cap.translate(0, 0.17, 0);
           return cap;
         })(),
         (() => {
           const base = applyStoneVertexColors(
-            new THREE.CylinderGeometry(0.12, 0.14, 0.08, 6),
-            '#8f601d',
-            '#e8b146',
+            new THREE.CylinderGeometry(0.13, 0.15, 0.08, 6),
+            '#9c681c',
+            '#f2bc4e',
             0.03,
           );
-          base.translate(0, -0.14, 0);
+          base.translate(0, -0.15, 0);
           return base;
         })(),
       ]),
     );
-    const lanternFrame = new THREE.Mesh(lanternFrameGeo, characterMat);
+    const lanternFrame = new THREE.Mesh(lanternFrameGeo, brassLanternMat);
+    lanternFrame.castShadow = true;
     this.lanternPivot.add(lanternFrame);
 
-    const flameGeo = trackGeo(new THREE.OctahedronGeometry(0.13, 1));
-    this.flameCoreMat = trackMat(new THREE.MeshBasicMaterial({ color: '#fff3c4' }));
+    // HDR flame core (> 1.0 RGB) triggers lush, soft UnrealBloom halo automatically!
+    const flameGeo = trackGeo(new THREE.OctahedronGeometry(0.14, 1));
+    this.flameCoreMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.4, 1.75, 0.72),
+        toneMapped: false,
+      }),
+    );
     this.flameCore = new THREE.Mesh(flameGeo, this.flameCoreMat);
     this.lanternPivot.add(this.flameCore);
 
-    const haloGeo = trackGeo(new THREE.SphereGeometry(0.68, 16, 12));
-    this.flameHaloMat = trackMat(
-      new THREE.ShaderMaterial({
-        vertexShader: HALO_VERTEX_SHADER,
-        fragmentShader: HALO_FRAGMENT_SHADER,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        uniforms: {
-          uColor: { value: new THREE.Color('#ffbe4a') },
-          uOpacity: { value: 0.72 },
-        },
-      }),
-    );
-    this.flameHalo = new THREE.Mesh(haloGeo, this.flameHaloMat);
-    this.lanternPivot.add(this.flameHalo);
+    // Real warm dynamic PointLight grazing across normal-mapped temple stones & brass!
+    this.lanternLight = new THREE.PointLight('#ffbf58', 8.5, 11.0, 1.65);
+    this.lanternPivot.add(this.lanternLight);
 
     this.playerGroup.add(this.lanternPivot);
 
-    // Diegetic color-coded upgrade orbitals (1 instanced draw call instead of 8!).
-    const orbGeo = trackGeo(new THREE.OctahedronGeometry(0.068, 0));
-    const orbMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+    // Diegetic color-coded HDR upgrade orbitals (1 instanced draw call!).
+    const orbGeo = trackGeo(new THREE.OctahedronGeometry(0.072, 0));
+    const orbMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }));
     this.orbitalInst = new THREE.InstancedMesh(orbGeo, orbMat, MAX_ORBITALS);
     this.dummy.scale.set(0, 0, 0);
     this.dummy.updateMatrix();
@@ -454,31 +424,17 @@ export class EntityRenderer {
     this.orbitalInst.visible = false;
     this.playerGroup.add(this.orbitalInst);
 
-    // Contact shadow blob (warm deep teal shadow, zero shadow-map GPU cost).
-    this.shadowDiscGeo = trackGeo(new THREE.CircleGeometry(0.56, 14));
-    this.shadowDiscGeo.rotateX(-Math.PI / 2);
-    this.shadowDiscMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: '#082430',
-        transparent: true,
-        opacity: 0.42,
-        depthWrite: false,
-      }),
-    );
-    this.contactShadow = new THREE.Mesh(this.shadowDiscGeo, this.shadowDiscMat);
-    this.contactShadow.position.y = 0.04;
-    this.playerGroup.add(this.contactShadow);
-
     // Dash recharge wake sheen ring.
     const wakeGeo = trackGeo(new THREE.RingGeometry(0.35, 0.54, 20));
     wakeGeo.rotateX(-Math.PI / 2);
     this.dashWakeMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: '#fff0b3',
+        color: new THREE.Color(1.6, 1.45, 0.9),
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        toneMapped: false,
       }),
     );
     this.dashWakeRing = new THREE.Mesh(wakeGeo, this.dashWakeMat);
@@ -488,36 +444,37 @@ export class EntityRenderer {
 
     this.group.add(this.playerGroup);
 
-    // Lantern pulse expanding shockwave.
+    // Lantern pulse expanding HDR shockwave.
     const pulseGeo = trackGeo(new THREE.RingGeometry(0.68, 1.0, 28));
     pulseGeo.rotateX(-Math.PI / 2);
     this.pulseWaveMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: '#ffe08a',
+        color: new THREE.Color(2.2, 1.85, 0.9),
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        toneMapped: false,
       }),
     );
     this.pulseWave = new THREE.Mesh(pulseGeo, this.pulseWaveMat);
     this.pulseWave.visible = false;
     this.group.add(this.pulseWave);
 
-    // Merged stylized enemy geometries (1 body mesh per enemy!).
+    // Merged PBR enemy geometries.
     this.lurkerGeo = trackGeo(buildReefStalkerGeometry());
     this.wraithGeo = trackGeo(buildSpectralWraithGeometry());
     this.enemyEyeGeo = trackGeo(new THREE.SphereGeometry(0.08, 6, 6));
     this.enemyRingGeo = trackGeo(new THREE.RingGeometry(0.64, 0.84, 24));
     this.enemyRingGeo.rotateX(-Math.PI / 2);
 
-    // Instanced sea-spray / storm rain — strictly kept away from the camera lens!
+    // Camera-safe sea-spray / storm rain.
     const rainGeo = trackGeo(new THREE.CylinderGeometry(0.0055, 0.0055, 0.55, 3));
     this.rainMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: '#c8f2f6',
+        color: '#d4f7fa',
         transparent: true,
-        opacity: 0.2,
+        opacity: 0.18,
         depthWrite: false,
       }),
     );
@@ -527,22 +484,22 @@ export class EntityRenderer {
       const h1 = Math.sin((i + 1) * 12.9898) * 43758.5453;
       const h2 = Math.sin((i + 1) * 78.233) * 43758.5453;
       const h3 = Math.sin((i + 1) * 37.719) * 43758.5453;
-      // X in [-9, 9], Y in [0, 8], Z in [-9, +3.2] (never near camera at z + 8.2!)
       this.rainSeeds[i * 3] = (h1 - Math.floor(h1)) * 18 - 9;
       this.rainSeeds[i * 3 + 1] = (h2 - Math.floor(h2)) * 8;
       this.rainSeeds[i * 3 + 2] = (h3 - Math.floor(h3)) * 12.2 - 9.0;
     }
     this.group.add(this.rainMesh);
 
-    // Zero-allocation pooled splash & ember particles.
+    // Zero-allocation HDR splash & ember particle pool.
     const partGeo = trackGeo(new THREE.OctahedronGeometry(0.085, 0));
     const partMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: '#ffffff',
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        toneMapped: false,
       }),
     );
     this.particleMesh = new THREE.InstancedMesh(partGeo, partMat, PARTICLE_POOL_SIZE);
@@ -593,7 +550,7 @@ export class EntityRenderer {
         pt.age = 0;
         pt.life = life;
         pt.scale = scale;
-        pt.color.set(hex);
+        pt.color.set(hex).multiplyScalar(1.45);
         return;
       }
     }
@@ -628,7 +585,9 @@ export class EntityRenderer {
       ) {
         const count = ev.type === 'BrazierClaimed' ? 10 : 14;
         const color =
-          ev.type === 'LanternIgnited' || ev.type === 'BrazierClaimed' || ev.type === 'ObeliskCharged'
+          ev.type === 'LanternIgnited' ||
+          ev.type === 'BrazierClaimed' ||
+          ev.type === 'ObeliskCharged'
             ? '#ffd966'
             : '#58ffe4';
         for (let k = 0; k < count; k++) {
@@ -684,22 +643,25 @@ export class EntityRenderer {
     if (existing) return existing;
 
     const eGroup = new THREE.Group();
-    const mat = createSanctumMaterial(this.shared, {
-      rimColor: archetype === 'lurker' ? '#66f2df' : '#64ffda',
-      rimStrength: archetype === 'lurker' ? 0.72 : 1.15,
-      emissiveColor: archetype === 'lurker' ? '#0f2830' : '#125c50',
-      emissiveStrength: archetype === 'lurker' ? 0.14 : 0.34,
-      useStoneTexture: false,
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: archetype === 'lurker' ? 0.34 : 0.45,
+      metalness: archetype === 'lurker' ? 0.25 : 0.1,
+      emissive: new THREE.Color(archetype === 'lurker' ? '#0e2c33' : '#1ea88c'),
+      emissiveIntensity: archetype === 'lurker' ? 0.25 : 0.72,
     });
 
     const body = new THREE.Mesh(
       archetype === 'lurker' ? this.lurkerGeo : this.wraithGeo,
       mat,
     );
+    body.castShadow = true;
+    body.receiveShadow = true;
     eGroup.add(body);
 
     const eyeMat = new THREE.MeshBasicMaterial({
-      color: archetype === 'lurker' ? '#ffe066' : '#78ffea',
+      color: new THREE.Color(archetype === 'lurker' ? 1.8 : 0.8, archetype === 'lurker' ? 1.5 : 2.1, archetype === 'lurker' ? 0.5 : 1.9),
+      toneMapped: false,
     });
     const leftEye = new THREE.Mesh(this.enemyEyeGeo, eyeMat);
     const rightEye = new THREE.Mesh(this.enemyEyeGeo, eyeMat);
@@ -709,16 +671,13 @@ export class EntityRenderer {
     rightEye.position.set(0.14, eyeY, eyeZ);
     eGroup.add(leftEye, rightEye);
 
-    const shadow = new THREE.Mesh(this.shadowDiscGeo, this.shadowDiscMat);
-    shadow.position.y = 0.05;
-    eGroup.add(shadow);
-
     const ringMat = new THREE.MeshBasicMaterial({
-      color: '#ff4233',
+      color: new THREE.Color(2.0, 0.4, 0.3),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     });
     const telegraphRing = new THREE.Mesh(this.enemyRingGeo, ringMat);
     telegraphRing.position.y = 0.22;
@@ -744,7 +703,6 @@ export class EntityRenderer {
     const p = state.player;
     const fuelRatio = Math.max(0, Math.min(1, p.fuel / Math.max(1, p.maxFuel)));
 
-    // --- Update Corsair Player Position, Stride & Diegetic Lantern ---
     this.playerGroup.position.set(p.x, 0, p.z);
     const yaw = Math.atan2(p.facingX, p.facingZ);
     this.playerGroup.rotation.y = yaw;
@@ -754,10 +712,9 @@ export class EntityRenderer {
       speed > 0.25 ? Math.sin(timeSec * 12) * 0.05 : Math.sin(timeSec * 2.2) * 0.018;
     this.characterMesh.position.y = strideBob;
     this.characterMesh.rotation.x = p.dashTimer > 0 ? 0.26 : Math.min(0.12, speed * 0.02);
-    this.characterMesh.rotation.z = speed > 0.25 ? Math.cos(timeSec * 6) * 0.04 : 0;
+    this.characterMesh.rotation.z = speed > 0.25 ? Math.cos(timeSec * 6) * 0.045 : 0;
 
-    // Raise lantern smoothly when Hold-to-Flare is active.
-    const targetLanternY = p.holdingLantern ? 1.65 : 1.06;
+    const targetLanternY = p.holdingLantern ? 1.68 : 1.08;
     const targetLanternZ = p.holdingLantern ? -0.48 : -0.38;
     this.lanternPivot.position.y +=
       (targetLanternY - this.lanternPivot.position.y) * Math.min(1, dt * 12 + 0.2);
@@ -769,69 +726,66 @@ export class EntityRenderer {
       : 0.94 + Math.sin(timeSec * 15.3) * 0.045 + Math.cos(timeSec * 27.1) * 0.025;
     this.tmpColor.lerpColors(this.emberRed, this.warmGold, Math.pow(fuelRatio, 0.72));
     this.shared.uLanternColor.value.copy(this.tmpColor);
-
-    const haloColorUniform = this.flameHaloMat.uniforms.uColor!.value as THREE.Color;
-    const haloOpacityUniform = this.flameHaloMat.uniforms.uOpacity!;
+    this.lanternLight.color.copy(this.tmpColor);
 
     if (state.phase === 'title') {
-      const breathe = 0.55 + Math.sin(timeSec * 2.6) * 0.16;
-      this.shared.uLanternRadius.value = 4.2;
+      const breathe = 0.6 + Math.sin(timeSec * 2.6) * 0.16;
+      this.shared.uLanternRadius.value = 4.6;
       this.shared.uLanternIntensity.value = breathe;
-      this.flameCore.scale.setScalar(0.6 + Math.sin(timeSec * 2.6) * 0.14);
-      this.flameHalo.scale.setScalar(0.95);
-      haloColorUniform.set('#ffa842');
-      haloOpacityUniform.value = 0.62;
-      this.flameCoreMat.color.set('#ffbc5e');
+      this.lanternLight.intensity = 4.5 * breathe;
+      this.lanternLight.distance = 9.0;
+      this.flameCore.scale.setScalar(0.65 + Math.sin(timeSec * 2.6) * 0.14);
+      this.flameCoreMat.color.setRGB(2.0 * breathe, 1.3 * breathe, 0.45 * breathe);
     } else if (state.phase === 'extinguished') {
       const fade = Math.max(0.12, 0.45 - state.extinguishedTimer * 0.3);
       this.shared.uLanternRadius.value = 2.4;
       this.shared.uLanternIntensity.value = fade;
+      this.lanternLight.intensity = 1.5 * fade;
       this.flameCore.scale.setScalar(0.24);
-      haloOpacityUniform.value = 0.18;
-      this.flameCoreMat.color.set('#ff3e20');
+      this.flameCoreMat.color.setRGB(1.4 * fade, 0.35 * fade, 0.15 * fade);
     } else {
-      const flameScale = (0.5 + 0.72 * fuelRatio) * (p.holdingLantern ? 1.45 : 1.0) * flicker;
-      this.flameCore.scale.set(flameScale, flameScale * 1.35, flameScale);
-      this.flameHalo.scale.setScalar(flameScale * (p.holdingLantern ? 1.8 : 1.3));
-      this.flameCoreMat.color.copy(this.tmpColor).lerp(new THREE.Color('#fffbe6'), 0.55);
-      haloColorUniform.copy(this.tmpColor);
-      haloOpacityUniform.value = p.holdingLantern ? 0.88 : 0.62 + fuelRatio * 0.18;
+      const flameScale = (0.55 + 0.7 * fuelRatio) * (p.holdingLantern ? 1.4 : 1.0) * flicker;
+      this.flameCore.scale.set(flameScale, flameScale * 1.38, flameScale);
+      const hdrBoost = (p.holdingLantern ? 2.8 : 2.1) * (0.65 + 0.35 * fuelRatio);
+      this.flameCoreMat.color.copy(this.tmpColor).multiplyScalar(hdrBoost);
 
       this.shared.uLanternRadius.value = p.lightRadius * flicker;
       this.shared.uLanternIntensity.value =
-        (0.7 + 0.6 * fuelRatio) * (p.holdingLantern ? 1.45 : 1.0) * flicker;
+        (0.75 + 0.6 * fuelRatio) * (p.holdingLantern ? 1.45 : 1.0) * flicker;
+      this.lanternLight.intensity =
+        (6.5 + 5.5 * fuelRatio) * (p.holdingLantern ? 1.6 : 1.0) * flicker;
+      this.lanternLight.distance = p.lightRadius * 1.65;
     }
 
     this.lanternPivot.getWorldPosition(this.shared.uLanternPos.value);
     this.shared.uHoldFlare.value = p.holdingLantern ? 1.0 : 0.0;
-    this.contactShadow.position.y = Math.max(0.04, state.waterLevel + 0.02);
 
-    // Dash recharge wake ring animation.
+    // Dash recharge wake ring.
     if (this.dashWakeAge < 0.5) {
       this.dashWakeAge += dt;
       const t = Math.min(1, this.dashWakeAge / 0.5);
       this.dashWakeRing.visible = true;
       this.dashWakeRing.scale.setScalar(0.7 + t * 2.1);
-      this.dashWakeMat.opacity = (1 - t) * 0.72;
+      this.dashWakeMat.opacity = (1 - t) * 0.75;
       this.dashWakeRing.position.y = state.waterLevel + 0.06;
     } else {
       this.dashWakeRing.visible = false;
       this.dashWakeMat.opacity = 0;
     }
 
-    // Diegetic color-coded upgrade orbitals (gold = flame, cyan = dash, yellow = pulse, mint = sight).
+    // Color-coded HDR upgrade orbitals.
     this.orbitalColors.length = 0;
     for (let k = 0; k < state.upgrades.flame_vigor; k++) {
-      this.orbitalColors.push(new THREE.Color('#ffbd4a'));
+      this.orbitalColors.push(new THREE.Color('#ffbd4a').multiplyScalar(1.5));
     }
     for (let k = 0; k < state.upgrades.tidal_dash; k++) {
-      this.orbitalColors.push(new THREE.Color('#5ceeff'));
+      this.orbitalColors.push(new THREE.Color('#5ceeff').multiplyScalar(1.5));
     }
     for (let k = 0; k < state.upgrades.solar_pulse; k++) {
-      this.orbitalColors.push(new THREE.Color('#fff275'));
+      this.orbitalColors.push(new THREE.Color('#fff275').multiplyScalar(1.5));
     }
     for (let k = 0; k < state.upgrades.deep_sight; k++) {
-      this.orbitalColors.push(new THREE.Color('#7dffbe'));
+      this.orbitalColors.push(new THREE.Color('#7dffbe').multiplyScalar(1.5));
     }
     const totalUpgrades = Math.min(MAX_ORBITALS, this.orbitalColors.length);
     if (totalUpgrades > 0 && state.phase === 'playing') {
@@ -863,7 +817,7 @@ export class EntityRenderer {
       this.orbitalInst.visible = false;
     }
 
-    // Lantern pulse shockwave mesh.
+    // Lantern pulse HDR shockwave.
     const latestPulse = state.activePulses[state.activePulses.length - 1];
     if (latestPulse) {
       const t = Math.min(1, latestPulse.age / latestPulse.duration);
@@ -875,7 +829,7 @@ export class EntityRenderer {
       this.pulseWave.visible = false;
     }
 
-    // --- Sync Enemies ---
+    // --- Sync PBR Enemies ---
     const activeIds = new Set<number>();
     for (let i = 0; i < state.enemies.length; i++) {
       const e = state.enemies[i]!;
@@ -891,39 +845,36 @@ export class EntityRenderer {
         e.aiState === 'telegraph' || e.aiState === 'lunge' ? e.telegraphDirZ : p.z - e.z;
       vis.group.rotation.y = Math.atan2(faceX, faceZ);
 
-      const rimColorUniform = vis.material.uniforms.uRimColor!.value as THREE.Color;
-      const rimStrengthUniform = vis.material.uniforms.uRimStrength!;
-      const emissiveUniform = vis.material.uniforms.uEmissiveStrength!;
-
       if (e.aiState === 'telegraph') {
-        rimColorUniform.copy(this.telegraphRim);
-        rimStrengthUniform.value = 1.65;
-        emissiveUniform.value = 0.42;
-        vis.eyeMaterial.color.set('#ff3d2e');
+        vis.material.emissive.set('#ff3024');
+        vis.material.emissiveIntensity = 1.2;
+        vis.eyeMaterial.color.setRGB(2.4, 0.4, 0.3);
         vis.telegraphRing.visible = true;
-        vis.telegraphRingMat.opacity = 0.8;
+        vis.telegraphRingMat.opacity = 0.85;
         const pulse = 1.0 + Math.sin(timeSec * 18) * 0.22;
         vis.telegraphRing.scale.setScalar(pulse * 1.4);
         vis.telegraphRing.position.y = state.waterLevel + 0.08 - hoverY;
       } else if (e.aiState === 'stunned') {
-        rimColorUniform.copy(this.stunTint);
-        rimStrengthUniform.value = 1.35;
-        emissiveUniform.value = 0.35;
-        vis.eyeMaterial.color.set('#96f8ff');
+        vis.material.emissive.set('#66f2ff');
+        vis.material.emissiveIntensity = 0.95;
+        vis.eyeMaterial.color.setRGB(0.8, 2.2, 2.5);
         vis.telegraphRing.visible = false;
         vis.telegraphRingMat.opacity = 0;
       } else if (e.aiState === 'lunge') {
-        rimColorUniform.copy(this.telegraphRim);
-        rimStrengthUniform.value = 1.85;
-        emissiveUniform.value = 0.55;
-        vis.eyeMaterial.color.set('#ff8e3c');
+        vis.material.emissive.set('#ff5524');
+        vis.material.emissiveIntensity = 1.35;
+        vis.eyeMaterial.color.setRGB(2.5, 1.1, 0.4);
         vis.telegraphRing.visible = true;
-        vis.telegraphRingMat.opacity = 0.4;
+        vis.telegraphRingMat.opacity = 0.42;
       } else {
-        rimColorUniform.copy(e.archetype === 'lurker' ? this.lurkerRim : this.wraithRim);
-        rimStrengthUniform.value = e.archetype === 'lurker' ? 0.72 : 1.15;
-        emissiveUniform.value = e.hitFlashTimer > 0 ? 0.65 : e.archetype === 'lurker' ? 0.14 : 0.34;
-        vis.eyeMaterial.color.set(e.archetype === 'lurker' ? '#ffe066' : '#78ffea');
+        vis.material.emissive.set(e.archetype === 'lurker' ? '#0e2c33' : '#1ea88c');
+        vis.material.emissiveIntensity =
+          e.hitFlashTimer > 0 ? 1.4 : e.archetype === 'lurker' ? 0.25 : 0.72;
+        vis.eyeMaterial.color.setRGB(
+          e.archetype === 'lurker' ? 1.9 : 0.7,
+          e.archetype === 'lurker' ? 1.5 : 2.1,
+          e.archetype === 'lurker' ? 0.5 : 1.85,
+        );
         vis.telegraphRing.visible = false;
         vis.telegraphRingMat.opacity = 0;
       }
@@ -939,10 +890,9 @@ export class EntityRenderer {
       }
     }
 
-    // --- Update Camera-Safe Sea-Spray / Storm Rain ---
-    // Calm coastal mist early in chamber; builds into tropical storm squall as waters rise.
-    const rainDensity = Math.floor(RAIN_COUNT * (0.25 + state.waterPressure * 0.75));
-    this.rainMat.opacity = 0.16 + state.waterPressure * 0.24;
+    // Camera-safe coastal mist / storm rain.
+    const rainDensity = Math.floor(RAIN_COUNT * (0.2 + state.waterPressure * 0.8));
+    this.rainMat.opacity = 0.14 + state.waterPressure * 0.22;
     const fallSpeed = 9.5 + state.waterPressure * 5.0;
 
     for (let i = 0; i < RAIN_COUNT; i++) {
@@ -962,7 +912,7 @@ export class EntityRenderer {
     }
     this.rainMesh.instanceMatrix.needsUpdate = true;
 
-    // --- Update Zero-Allocation Splash/Ember Particle Pool ---
+    // Pooled splash & ember particles.
     let anyParticleUpdated = false;
     for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
       const pt = this.particles[i]!;

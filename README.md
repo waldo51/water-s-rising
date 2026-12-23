@@ -2,21 +2,23 @@
 
 # Waters Rising
 
-Real-time atmospheric zero-HUD roguelike Progressive Web App (PWA) set inside a submerged, decaying stone sanctum. Guide a lantern-bearing pilgrim across flooded courtyards and rising dark water using one-thumb gestures, procedural Web Audio synthesis, and stylized Three.js cel/rim/water-ripple shaders.
+Real-time atmospheric zero-HUD roguelike Progressive Web App (PWA) set inside a sunlit, flooded Sea-of-Thieves-inspired stone temple. Guide a lantern-bearing corsair across turquoise lagoons, puzzle chambers, and rising tides using one-thumb gestures, procedural Web Audio synthesis, and a Three.js PBR + Bloom + depth-aware ocean rendering pipeline.
+
+Live PWA: `https://waldo51.github.io/water-s-rising/`
 
 ## Architecture
 
-- **`src/game/`** — Pure headless TypeScript simulation (`PRNG.ts`, `State.ts`, `RoomGen.ts`, `EnemyAI.ts`, `World.ts`, `Events.ts`). Zero Three.js, DOM, IndexedDB, or browser-global imports (strictly enforced by ESLint).
-- **`src/engine/`** — Fixed 60 Hz simulation accumulator (`Loop.ts`), one-thumb touch/pointer & keyboard gesture classifier (`Input.ts`), procedural Web Audio synthesizer (`Audio.ts`), and IndexedDB run auto-save (`Save.ts`).
-- **`src/render/`** — Mobile-optimized Three.js renderer (`Scene.ts`) with 1.5x DPR cap, stylized cel/Fresnel rim/height-fog stonework (`Assets.ts`), 16-slot interactive water ripple ring-buffer shader (`Water.ts`), and instanced rain/entity/particle pools (`Entities.ts`).
+- **`src/game/`** — Pure headless TypeScript simulation (`PRNG.ts`, `State.ts`, `RoomGen.ts`, `EnemyAI.ts`, `World.ts`, `Events.ts`). Contains **zero Three.js**, DOM, IndexedDB, or browser-global imports (strictly enforced by ESLint) so Vitest runs fast headless unit, replay, and 10,000-tick soak tests. Includes 5 distinct chamber archetypes (`courtyard_sanctuary`, `tide_crossing`, `prism_puzzle`, `cursed_arena`, `sun_dial_puzzle`) with Resonance Crystals, Sun Obelisks, Rune Shrines, and 1,000-seed connectivity verification.
+- **`src/engine/`** — Fixed 60 Hz simulation accumulator (`Loop.ts`), one-thumb touch/pointer & keyboard gesture classifier (`Input.ts`), procedural Web Audio synthesizer (`Audio.ts`), and versioned IndexedDB auto-save (`Save.ts`).
+- **`src/render/`** — Three.js showcase renderer (`Scene.ts`) featuring procedural tropical sky PMREM IBL, soft directional sun shadows (`PCFSoftShadowMap`), HDR `EffectComposer` + `UnrealBloomPass` + ACES `OutputPass`, 512×512 multi-map PBR stonework (albedo, Sobel normal, roughness), curved vaulted archways, sculpted boulders, coastal foliage (`Assets.ts`), depth-aware shoreline-foam ocean water with a 16-slot ripple ring buffer (`Water.ts`), and PBR shadow-casting Corsair & enemy meshes (`Entities.ts`).
 - **`src/main.ts`** — Zero-HUD bootstrap, seamless tap-to-ignite AudioContext unlock, lifecycle auto-save, and deterministic `?qa=1` visual QA mode.
 
 ## One-Thumb Controls
 
-- **Tap** — Ignite the lantern from darkness / emit a directional Lantern Pulse to stun and banish shadows.
-- **Floating Drag** — Touch anywhere and drag to move through flooded stone courtyards.
+- **Tap** — Ignite the lantern / emit a directional Lantern Pulse to ring Resonance Crystals and stun or banish enemies.
+- **Floating Drag** — Touch anywhere and drag to move across temple platforms and lagoons.
 - **Quick Swipe** — Rapid flick (within 80 ms) to dash with 250 ms invulnerability frames.
-- **Press & Hold** — Raise the lantern to expand safe light, reveal submerged whirlpools, and stun nearby threats.
+- **Press & Hold** — Raise the lantern to expand safe light, reveal whirlpools, stun nearby threats, and rapidly charge Sun Obelisks.
 - *(Desktop fallback: `WASD`/Arrows to move, `Space` to dash, `E`/`Enter` to pulse, `Shift` to raise lantern.)*
 
 ## Commands

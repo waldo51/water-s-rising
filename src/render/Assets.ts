@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import type { RoomLayout } from '../game/State.ts';
 
+export interface StonePBRTextures {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  dispose(): void;
+}
+
 export interface SanctumSharedUniforms {
   [uniform: string]: THREE.IUniform<unknown>;
   uTime: THREE.IUniform<number>;
@@ -13,307 +20,224 @@ export interface SanctumSharedUniforms {
   uFogColor: THREE.IUniform<THREE.Color>;
   uFogNear: THREE.IUniform<number>;
   uFogFar: THREE.IUniform<number>;
-  uHeightFogDensity: THREE.IUniform<number>;
   uHoldFlare: THREE.IUniform<number>;
   uSunColor: THREE.IUniform<THREE.Color>;
-  uAmbientSky: THREE.IUniform<THREE.Color>;
-  uStoneTex: THREE.IUniform<THREE.Texture>;
-}
-
-/**
- * Generates a compact, zero-bundle-size hand-painted sandstone & mossy flagstone
- * texture on an offscreen HTMLCanvasElement (Sea of Thieves painterly stonework look).
- */
-export function createPainterlyStoneTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-
-  if (ctx) {
-    // Warm sun-baked sandstone base
-    ctx.fillStyle = '#a89678';
-    ctx.fillRect(0, 0, size, size);
-
-    // Subtle painterly brushwork patches (deterministic PRNG)
-    let s = 1337;
-    const rand = (): number => {
-      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-      return s / 4294967296;
-    };
-
-    // Draw staggered carved temple masonry blocks
-    const rows = 4;
-    const rowH = size / rows;
-    for (let r = 0; r < rows; r++) {
-      const cols = 4;
-      const colW = size / cols;
-      const offset = (r % 2) * (colW * 0.5);
-      for (let c = -1; c <= cols; c++) {
-        const bx = c * colW + offset;
-        const by = r * rowH;
-
-        // Warm limestone / weathered ochre / subtle sea-salt tint per block
-        const warmShift = Math.floor((rand() - 0.5) * 28);
-        const coolShift = Math.floor((rand() - 0.5) * 16);
-        const rr = Math.max(115, Math.min(220, 178 + warmShift));
-        const gg = Math.max(105, Math.min(206, 160 + warmShift + Math.floor(coolShift * 0.4)));
-        const bb = Math.max(85, Math.min(182, 128 + coolShift));
-        ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
-        ctx.fillRect(bx + 3, by + 3, colW - 6, rowH - 6);
-
-        // Top-left sunlit bevel highlight
-        ctx.fillStyle = 'rgba(255, 245, 218, 0.22)';
-        ctx.fillRect(bx + 3, by + 3, colW - 6, 4);
-        ctx.fillRect(bx + 3, by + 3, 4, rowH - 6);
-
-        // Bottom-right carved crevice shadow
-        ctx.fillStyle = 'rgba(42, 38, 34, 0.34)';
-        ctx.fillRect(bx + 3, by + rowH - 7, colW - 6, 4);
-        ctx.fillRect(bx + colW - 7, by + 3, 4, rowH - 6);
-
-        // Subtle stone chip / weather dabs
-        for (let k = 0; k < 7; k++) {
-          const px = bx + 6 + rand() * (colW - 14);
-          const py = by + 6 + rand() * (rowH - 14);
-          const rad = 2 + rand() * 5;
-          ctx.fillStyle =
-            rand() > 0.5 ? 'rgba(255, 244, 214, 0.14)' : 'rgba(54, 62, 58, 0.14)';
-          ctx.beginPath();
-          ctx.arc(px, py, rad, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-
-    // Dark warm-teal mortar seams
-    ctx.strokeStyle = 'rgba(34, 52, 56, 0.65)';
-    ctx.lineWidth = 3;
-    for (let r = 0; r <= rows; r++) {
-      const y = r * rowH;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(size, y);
-      ctx.stroke();
-    }
-
-    // Lush sea-moss speckles tucked along crevices
-    for (let i = 0; i < 42; i++) {
-      const mx = rand() * size;
-      const my = Math.floor(rand() * rows) * rowH + (rand() - 0.5) * 10;
-      const mr = 3 + rand() * 7;
-      ctx.fillStyle = `rgba(66, 148, 92, ${0.22 + rand() * 0.24})`;
-      ctx.beginPath();
-      ctx.arc(mx, my, mr, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 export function createSharedUniforms(): SanctumSharedUniforms {
   return {
     uTime: { value: 0 },
     uLanternPos: { value: new THREE.Vector3(0, 1.3, 5) },
-    uLanternColor: { value: new THREE.Color('#ffcc66') },
-    uLanternRadius: { value: 7.2 },
+    uLanternColor: { value: new THREE.Color('#ffca58') },
+    uLanternRadius: { value: 7.5 },
     uLanternIntensity: { value: 1.0 },
     uWaterLevel: { value: 0.12 },
     uWaterPressure: { value: 0.0 },
-    uFogColor: { value: new THREE.Color('#1d566e') },
-    uFogNear: { value: 14.0 },
-    uFogFar: { value: 38.0 },
-    uHeightFogDensity: { value: 0.14 },
+    uFogColor: { value: new THREE.Color('#28728c') },
+    uFogNear: { value: 16.0 },
+    uFogFar: { value: 44.0 },
     uHoldFlare: { value: 0.0 },
-    uSunColor: { value: new THREE.Color('#ffe2a8') },
-    uAmbientSky: { value: new THREE.Color('#4c98b5') },
-    uStoneTex: { value: createPainterlyStoneTexture() },
+    uSunColor: { value: new THREE.Color('#ffe5b0') },
   };
 }
 
-const SANCTUM_VERTEX_SHADER = /* glsl */ `
-  varying vec3 vWorldPos;
-  varying vec3 vWorldNormal;
-  varying vec3 vColor;
+/**
+ * Generates matched 512x512 hand-painted Sea-of-Thieves sandstone PBR maps:
+ * - Albedo map (warm sandstone blocks, chipped highlights, moss clusters)
+ * - Tangent-space Normal map (Sobel derivative from sculpted block heightfield)
+ * - Roughness map (glossy damp mortar & worn rock vs matte limestone)
+ */
+export function createStonePBRTextures(): StonePBRTextures {
+  const size = 512;
+  const height = new Float32Array(size * size);
 
-  void main() {
-    #ifdef USE_COLOR
-      vColor = color;
-    #else
-      vColor = vec3(0.76, 0.70, 0.58);
-    #endif
+  let s = 202612;
+  const rand = (): number => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
 
-    vec4 localPos = vec4(position, 1.0);
-    vec3 localNormal = normal;
-
-    #ifdef USE_INSTANCING
-      localPos = instanceMatrix * localPos;
-      localNormal = mat3(instanceMatrix) * localNormal;
-    #endif
-
-    vec4 worldPosition = modelMatrix * localPos;
-    vWorldPos = worldPosition.xyz;
-    vWorldNormal = normalize(mat3(modelMatrix) * localNormal);
-
-    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  // Precompute block metadata for a 4x4 staggered temple masonry grid.
+  const rows = 4;
+  const cols = 4;
+  const rowH = size / rows;
+  const colW = size / cols;
+  const blockTint: { r: number; g: number; b: number; h: number }[] = [];
+  for (let i = 0; i < rows * (cols + 2); i++) {
+    const warm = (rand() - 0.5) * 34;
+    const cool = (rand() - 0.5) * 18;
+    blockTint.push({
+      r: Math.max(128, Math.min(232, 194 + warm)),
+      g: Math.max(115, Math.min(216, 174 + warm * 0.85 + cool * 0.3)),
+      b: Math.max(92, Math.min(188, 136 + cool)),
+      h: 0.72 + (rand() - 0.5) * 0.18,
+    });
   }
-`;
 
-const SANCTUM_FRAGMENT_SHADER = /* glsl */ `
-  uniform sampler2D uStoneTex;
-  uniform float uUseStoneTex;
-  uniform vec3 uLanternPos;
-  uniform vec3 uLanternColor;
-  uniform float uLanternRadius;
-  uniform float uLanternIntensity;
-  uniform float uWaterLevel;
-  uniform float uWaterPressure;
-  uniform vec3 uFogColor;
-  uniform float uFogNear;
-  uniform float uFogFar;
-  uniform float uHeightFogDensity;
-  uniform vec3 uSunColor;
-  uniform vec3 uAmbientSky;
-  uniform vec3 uRimColor;
-  uniform float uRimStrength;
-  uniform vec3 uEmissiveColor;
-  uniform float uEmissiveStrength;
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = size;
+  albedoCanvas.height = size;
+  const aCtx = albedoCanvas.getContext('2d');
 
-  varying vec3 vWorldPos;
-  varying vec3 vWorldNormal;
-  varying vec3 vColor;
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d');
 
-  void main() {
-    vec3 N = normalize(vWorldNormal);
-    vec3 V = normalize(cameraPosition - vWorldPos);
+  const normalCanvas = document.createElement('canvas');
+  normalCanvas.width = size;
+  normalCanvas.height = size;
+  const nCtx = normalCanvas.getContext('2d');
 
-    // Tri-planar painterly stone texture sampling (zero stretched UVs on any block or pillar!).
-    vec3 texSample = vec3(1.0);
-    if (uUseStoneTex > 0.5) {
-      vec3 blend = abs(N);
-      blend = pow(blend, vec3(4.0));
-      blend /= max(blend.x + blend.y + blend.z, 0.001);
-      vec3 tx = texture2D(uStoneTex, vWorldPos.zy * 0.36).rgb;
-      vec3 ty = texture2D(uStoneTex, vWorldPos.xz * 0.36).rgb;
-      vec3 tz = texture2D(uStoneTex, vWorldPos.xy * 0.36).rgb;
-      texSample = tx * blend.x + ty * blend.y + tz * blend.z;
-      // Blend toward painterly stone tint while preserving vertex colors.
-      texSample = mix(vec3(1.0), texSample * 1.18, 0.78);
+  if (aCtx && rCtx && nCtx) {
+    const aImg = aCtx.createImageData(size, size);
+    const rImg = rCtx.createImageData(size, size);
+    const nImg = nCtx.createImageData(size, size);
+
+    for (let y = 0; y < size; y++) {
+      const rIdx = Math.floor(y / rowH);
+      const localY = y - rIdx * rowH;
+      const stagger = (rIdx % 2) * (colW * 0.5);
+
+      for (let x = 0; x < size; x++) {
+        const sx = (x + stagger) % size;
+        const cIdx = Math.floor(sx / colW);
+        const localX = sx - cIdx * colW;
+        const block = blockTint[rIdx * (cols + 2) + cIdx]!;
+
+        // Smoothly sculpted stone bevels & organic surface wobble.
+        const wobble =
+          Math.sin(x * 0.095 + y * 0.04) * 2.2 + Math.cos(y * 0.11 - x * 0.05) * 1.8;
+        const edgeX = Math.min(localX, colW - localX) + wobble * 0.45;
+        const edgeY = Math.min(localY, rowH - localY) + wobble * 0.45;
+        const edgeDist = Math.min(edgeX, edgeY);
+
+        const mortar = edgeDist < 5.0 ? 0 : Math.min(1, (edgeDist - 5.0) / 11.0);
+        const grain =
+          (Math.sin(x * 0.23 + y * 0.17) * 0.5 +
+            Math.cos(x * 0.41 - y * 0.37) * 0.35 +
+            Math.sin(x * 0.87 + y * 0.63) * 0.15) *
+          0.08;
+
+        const hVal = Math.max(0, Math.min(1, mortar * block.h + grain));
+        height[y * size + x] = hVal;
+
+        // Organic lush moss tucked near mortar seams & crevices.
+        const mossWave =
+          Math.sin(x * 0.045 + y * 0.032) * Math.cos(y * 0.055 - x * 0.028) * 0.5 + 0.5;
+        const mossMask =
+          mortar < 0.72 && mossWave > 0.52 ? Math.min(1, (mossWave - 0.52) * 3.2) * (1 - mortar * 0.7) : 0;
+
+        const idx = (y * size + x) * 4;
+        let rr = block.r * (0.48 + 0.52 * mortar) + grain * 110;
+        let gg = block.g * (0.50 + 0.50 * mortar) + grain * 105;
+        let bb = block.b * (0.52 + 0.48 * mortar) + grain * 85;
+
+        // Warm sunlit bevel highlight along upper-left edges of each carved stone.
+        if (edgeDist >= 5.0 && edgeDist < 12.0 && (localX < 14 || localY < 14)) {
+          rr += 22;
+          gg += 20;
+          bb += 14;
+        }
+
+        // Blend mossy emerald accents into crevices.
+        if (mossMask > 0.01) {
+          rr = rr * (1 - mossMask) + 64 * mossMask;
+          gg = gg * (1 - mossMask) + 148 * mossMask;
+          bb = bb * (1 - mossMask) + 84 * mossMask;
+        }
+
+        aImg.data[idx] = Math.max(0, Math.min(255, Math.round(rr)));
+        aImg.data[idx + 1] = Math.max(0, Math.min(255, Math.round(gg)));
+        aImg.data[idx + 2] = Math.max(0, Math.min(255, Math.round(bb)));
+        aImg.data[idx + 3] = 255;
+
+        // Roughness: damp mortar/moss shinier (~110), dry sandstone matte (~205).
+        const rough = Math.round(
+          Math.max(70, Math.min(235, 115 + mortar * 95 - mossMask * 30 - grain * 80)),
+        );
+        rImg.data[idx] = rough;
+        rImg.data[idx + 1] = rough;
+        rImg.data[idx + 2] = rough;
+        rImg.data[idx + 3] = 255;
+      }
     }
 
-    // Lush sea-grotto moss on upward-facing stone ledges & damp turquoise lichen near waterline.
-    vec3 baseColor = vColor * texSample;
-    float heightAboveWater = vWorldPos.y - uWaterLevel;
-    if (uUseStoneTex > 0.5) {
-      float mossNoise = sin(vWorldPos.x * 1.7 + vWorldPos.z * 1.3) * cos(vWorldPos.z * 2.1 - vWorldPos.x * 0.9);
-      float mossMask = smoothstep(0.55, 0.88, N.y) * smoothstep(0.18, 0.65, mossNoise * 0.5 + 0.5) * smoothstep(0.12, 0.45, heightAboveWater);
-      baseColor = mix(baseColor, vec3(0.24, 0.54, 0.32), mossMask * 0.58);
+    // Sobel tangent-space normal map from heightfield.
+    const strength = 4.2;
+    for (let y = 0; y < size; y++) {
+      const ym = (y - 1 + size) % size;
+      const yp = (y + 1) % size;
+      for (let x = 0; x < size; x++) {
+        const xm = (x - 1 + size) % size;
+        const xp = (x + 1) % size;
+        const dx =
+          height[ym * size + xp]! +
+          2 * height[y * size + xp]! +
+          height[yp * size + xp]! -
+          (height[ym * size + xm]! + 2 * height[y * size + xm]! + height[yp * size + xm]!);
+        const dy =
+          height[yp * size + xm]! +
+          2 * height[yp * size + x]! +
+          height[yp * size + xp]! -
+          (height[ym * size + xm]! + 2 * height[ym * size + x]! + height[ym * size + xp]!);
 
-      // Wet waterline darkening + tropical turquoise tide stain.
-      float wetness = 1.0 - smoothstep(-0.04, 0.42, heightAboveWater);
-      baseColor = mix(baseColor, baseColor * vec3(0.52, 0.76, 0.78), wetness * 0.65);
+        let nx = -dx * strength;
+        let ny = -dy * strength;
+        let nz = 1.0;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        nx /= len;
+        ny /= len;
+        nz /= len;
 
-      // Subtle white seafoam collar right where water laps against stone.
-      float foamBand = exp(-pow((heightAboveWater - 0.03) * 14.0, 2.0));
-      baseColor = mix(baseColor, vec3(0.84, 0.97, 0.96), foamBand * 0.42);
+        const idx = (y * size + x) * 4;
+        nImg.data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+        nImg.data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+        nImg.data[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+        nImg.data[idx + 3] = 255;
+      }
     }
 
-    // Sea of Thieves painterly directional sunlight + rich turquoise-cerulean sky hemisphere fill!
-    vec3 sunDir = normalize(vec3(-0.42, 0.82, 0.38));
-    float sunNdotL = max(dot(N, sunDir), 0.0);
-    // Soft stylized 3-band toon shading with warm highlights and luminous teal shadows (never pitch black!).
-    float toonSun = smoothstep(0.06, 0.22, sunNdotL) * 0.52 + smoothstep(0.52, 0.70, sunNdotL) * 0.38;
-    float hemi = N.y * 0.5 + 0.5;
-    vec3 stormDim = mix(vec3(1.0), vec3(0.76, 0.84, 0.92), uWaterPressure * 0.65);
-    vec3 ambient = mix(vec3(0.16, 0.32, 0.42), uAmbientSky * 0.82, hemi) * stormDim;
-    vec3 sunLight = uSunColor * toonSun * 0.78 * stormDim;
-
-    // Warm dynamic brass lantern pool — feels vibrant golden against teal shadows!
-    vec3 toLantern = uLanternPos - vWorldPos;
-    float dist = length(toLantern);
-    vec3 L = toLantern / max(dist, 0.0001);
-    float ndl = max(dot(N, L), 0.0);
-    float celLantern = 0.46 + 0.54 * smoothstep(0.08, 0.5, ndl);
-    float atten = clamp(1.0 - dist / max(uLanternRadius * 1.25, 0.5), 0.0, 1.0);
-    atten = pow(atten, 1.5);
-    vec3 lanternLight = uLanternColor * celLantern * atten * uLanternIntensity * 1.65;
-
-    // Stylized Fresnel rim light (warm sunlit gold + cool sea-spray aqua).
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.4);
-    vec3 rimTint = mix(uRimColor, uLanternColor, clamp(atten * 0.7, 0.0, 1.0));
-    vec3 rim = rimTint * fresnel * uRimStrength;
-
-    // Subtle specular sheen on wet stone & metallic trim.
-    vec3 H = normalize(sunDir + V);
-    float wetSpec = pow(max(dot(N, H), 0.0), 20.0) * (1.0 - smoothstep(0.0, 0.5, heightAboveWater)) * 0.35;
-
-    vec3 lit = baseColor * (ambient + sunLight + lanternLight) + rim + uSunColor * wetSpec;
-    lit += uEmissiveColor * uEmissiveStrength;
-
-    // Atmospheric tropical sea-mist fog (bright teal-cerulean haze, never gloomy black!).
-    float camDist = length(cameraPosition - vWorldPos);
-    float distFog = smoothstep(uFogNear, uFogFar, camDist);
-    float heightFog = exp(-max(vWorldPos.y + 0.2, 0.0) * 1.2) * uHeightFogDensity;
-    float fogFactor = clamp(distFog * 0.65 + heightFog * (1.0 - atten * 0.5), 0.0, 0.78);
-
-    vec3 finalColor = mix(lit, uFogColor, fogFactor);
-    gl_FragColor = vec4(finalColor, 1.0);
+    aCtx.putImageData(aImg, 0, 0);
+    rCtx.putImageData(rImg, 0, 0);
+    nCtx.putImageData(nImg, 0, 0);
   }
-`;
 
-export function createSanctumMaterial(
-  shared: SanctumSharedUniforms,
-  options?: {
-    rimColor?: string;
-    rimStrength?: number;
-    emissiveColor?: string;
-    emissiveStrength?: number;
-    vertexColors?: boolean;
-    useStoneTexture?: boolean;
-  },
-): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    vertexShader: SANCTUM_VERTEX_SHADER,
-    fragmentShader: SANCTUM_FRAGMENT_SHADER,
-    vertexColors: options?.vertexColors ?? true,
-    uniforms: {
-      uStoneTex: shared.uStoneTex,
-      uUseStoneTex: { value: options?.useStoneTexture === false ? 0.0 : 1.0 },
-      uLanternPos: shared.uLanternPos,
-      uLanternColor: shared.uLanternColor,
-      uLanternRadius: shared.uLanternRadius,
-      uLanternIntensity: shared.uLanternIntensity,
-      uWaterLevel: shared.uWaterLevel,
-      uWaterPressure: shared.uWaterPressure,
-      uFogColor: shared.uFogColor,
-      uFogNear: shared.uFogNear,
-      uFogFar: shared.uFogFar,
-      uHeightFogDensity: shared.uHeightFogDensity,
-      uSunColor: shared.uSunColor,
-      uAmbientSky: shared.uAmbientSky,
-      uRimColor: { value: new THREE.Color(options?.rimColor ?? '#7be0e8') },
-      uRimStrength: { value: options?.rimStrength ?? 0.34 },
-      uEmissiveColor: { value: new THREE.Color(options?.emissiveColor ?? '#000000') },
-      uEmissiveStrength: { value: options?.emissiveStrength ?? 0.0 },
+  const configureTex = (canvas: HTMLCanvasElement, srgb: boolean): THREE.CanvasTexture => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1.5, 1.5);
+    tex.anisotropy = 4;
+    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const map = configureTex(albedoCanvas, true);
+  const normalMap = configureTex(normalCanvas, false);
+  const roughnessMap = configureTex(roughCanvas, false);
+
+  return {
+    map,
+    normalMap,
+    roughnessMap,
+    dispose(): void {
+      map.dispose();
+      normalMap.dispose();
+      roughnessMap.dispose();
     },
-  });
+  };
 }
 
 /**
- * Bakes warm vertical sandstone/material gradients and subtle crevice variation into vertex colors.
+ * Bakes warm vertical material gradients & organic vertex coloration.
  */
 export function applyStoneVertexColors(
   geometry: THREE.BufferGeometry,
   bottomHex: string,
   topHex: string,
-  variation = 0.06,
+  variation = 0.05,
 ): THREE.BufferGeometry {
   const pos = geometry.attributes.position as THREE.BufferAttribute;
   geometry.computeBoundingBox();
@@ -344,6 +268,190 @@ export function applyStoneVertexColors(
   return geometry;
 }
 
+/**
+ * Creates a BoxGeometry with true world-space UV tiling so stretched walls and platforms
+ * never smear or distort the sandstone masonry texture!
+ */
+function createWorldUVBox(width: number, height: number, depth: number, tileScale = 0.24): THREE.BufferGeometry {
+  const geo = new THREE.BoxGeometry(width, height, depth);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const norm = geo.attributes.normal as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const nx = Math.abs(norm.getX(i));
+    const ny = Math.abs(norm.getY(i));
+    if (ny > 0.5) {
+      uv.setXY(i, x * tileScale, z * tileScale);
+    } else if (nx > 0.5) {
+      uv.setXY(i, z * tileScale, y * tileScale);
+    } else {
+      uv.setXY(i, x * tileScale, y * tileScale);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/**
+ * Merges multiple BufferGeometries (positions, normals, uvs, vertex colors) into 1 draw call.
+ */
+function mergeTexturedGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const nonIndexed = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+  let totalVerts = 0;
+  for (const g of nonIndexed) totalVerts += g.attributes.position!.count;
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const colors = new Float32Array(totalVerts * 3);
+
+  let offset = 0;
+  for (let i = 0; i < nonIndexed.length; i++) {
+    const g = nonIndexed[i]!;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const p = g.attributes.position as THREE.BufferAttribute;
+    const n = g.attributes.normal as THREE.BufferAttribute;
+    const u = g.attributes.uv as THREE.BufferAttribute | undefined;
+    const c = g.attributes.color as THREE.BufferAttribute | undefined;
+    for (let v = 0; v < p.count; v++) {
+      const k3 = (offset + v) * 3;
+      const k2 = (offset + v) * 2;
+      positions[k3] = p.getX(v);
+      positions[k3 + 1] = p.getY(v);
+      positions[k3 + 2] = p.getZ(v);
+      normals[k3] = n.getX(v);
+      normals[k3 + 1] = n.getY(v);
+      normals[k3 + 2] = n.getZ(v);
+      uvs[k2] = u ? u.getX(v) : 0;
+      uvs[k2 + 1] = u ? u.getY(v) : 0;
+      colors[k3] = c ? c.getX(v) : 1;
+      colors[k3 + 1] = c ? c.getY(v) : 1;
+      colors[k3 + 2] = c ? c.getZ(v) : 1;
+    }
+    offset += p.count;
+    if (g !== parts[i]) g.dispose();
+  }
+  for (const g of parts) g.dispose();
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return merged;
+}
+
+/**
+ * Creates a sculpted, weathered rock boulder via deterministic multi-octave vertex displacement.
+ */
+function createSculptedBoulderGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1.0, 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const n1 = Math.sin(x * 2.6 + y * 1.9) * Math.cos(z * 2.3 - x * 1.4);
+    const n2 = Math.sin(x * 5.2 - z * 4.8 + y * 3.1) * 0.35;
+    const scale = 0.86 + n1 * 0.16 + n2 * 0.08;
+    // Flatten bottom slightly so boulders sit naturally in the water/sandstone.
+    const ySquash = y < 0 ? 0.65 : 0.92;
+    pos.setXYZ(i, x * scale, y * scale * ySquash, z * scale);
+  }
+  geo.computeVertexNormals();
+  return applyStoneVertexColors(geo, '#5c665d', '#b8a888', 0.06);
+}
+
+/**
+ * Builds a real sculpted curved stone archway (ExtrudeGeometry with semicircular vault + bevels!).
+ */
+function createCurvedArchwayGeometry(): THREE.BufferGeometry {
+  const outerW = 2.35;
+  const innerW = 1.42;
+  const wallH = 4.65;
+  const archSpringY = 2.25;
+
+  const shape = new THREE.Shape();
+  shape.moveTo(-outerW, 0);
+  shape.lineTo(-outerW, wallH);
+  shape.lineTo(outerW, wallH);
+  shape.lineTo(outerW, 0);
+  shape.lineTo(innerW, 0);
+  shape.lineTo(innerW, archSpringY);
+  shape.absarc(0, archSpringY, innerW, 0, Math.PI, false);
+  shape.lineTo(-innerW, 0);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 1.05,
+    bevelEnabled: true,
+    bevelThickness: 0.1,
+    bevelSize: 0.08,
+    bevelSegments: 2,
+    curveSegments: 16,
+  });
+  geo.translate(0, 0, -0.525);
+  // Normalize UV scale so stone texture tiles crisply across the extruded arch.
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * 0.25, uv.getY(i) * 0.25);
+  }
+  return applyStoneVertexColors(geo, '#887b64', '#e3d2b0', 0.04);
+}
+
+/**
+ * Builds a lush stylized cluster of 3 curved tropical coastal fern/moss fronds (1 instanced draw call!).
+ */
+function createFoliageTuftGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 4; i++) {
+    const angle = (i / 4) * Math.PI * 2 + 0.3;
+    const leaf = new THREE.ConeGeometry(0.18, 0.72, 4);
+    leaf.scale(1.0, 1.0, 0.32);
+    leaf.rotateX(0.62);
+    leaf.rotateY(angle);
+    leaf.translate(Math.sin(angle) * 0.18, 0.22, Math.cos(angle) * 0.18);
+    applyStoneVertexColors(leaf, '#1e6e48', '#5ec962', 0.05);
+    parts.push(leaf.index ? leaf.toNonIndexed() : leaf);
+  }
+
+  let total = 0;
+  for (const p of parts) total += p.attributes.position!.count;
+  const posArr = new Float32Array(total * 3);
+  const normArr = new Float32Array(total * 3);
+  const colArr = new Float32Array(total * 3);
+  let off = 0;
+  for (const p of parts) {
+    if (!p.attributes.normal) p.computeVertexNormals();
+    const pa = p.attributes.position as THREE.BufferAttribute;
+    const na = p.attributes.normal as THREE.BufferAttribute;
+    const ca = p.attributes.color as THREE.BufferAttribute;
+    for (let v = 0; v < pa.count; v++) {
+      const k = (off + v) * 3;
+      posArr[k] = pa.getX(v);
+      posArr[k + 1] = pa.getY(v);
+      posArr[k + 2] = pa.getZ(v);
+      normArr[k] = na.getX(v);
+      normArr[k + 1] = na.getY(v);
+      normArr[k + 2] = na.getZ(v);
+      colArr[k] = ca.getX(v);
+      colArr[k + 1] = ca.getY(v);
+      colArr[k + 2] = ca.getZ(v);
+    }
+    off += pa.count;
+    p.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  merged.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+  return merged;
+}
+
 export interface ShrineVisual {
   id: number;
   runeMeshes: THREE.Mesh[];
@@ -356,7 +464,7 @@ export interface ShrineVisual {
 export interface CrystalVisual {
   id: number;
   prismMesh: THREE.Mesh;
-  prismMat: THREE.MeshBasicMaterial;
+  prismMat: THREE.MeshStandardMaterial;
   ringMesh: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
   leyLineMat: THREE.MeshBasicMaterial;
@@ -365,7 +473,7 @@ export interface CrystalVisual {
 export interface ObeliskVisual {
   id: number;
   orbMesh: THREE.Mesh;
-  orbMat: THREE.MeshBasicMaterial;
+  orbMat: THREE.MeshStandardMaterial;
   ringMesh: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
   leyLineMat: THREE.MeshBasicMaterial;
@@ -405,10 +513,6 @@ export interface ChamberVisuals {
   dispose(): void;
 }
 
-/**
- * Generates diegetic nautical floor-carving glyphs (zero HTML HUD!) so players
- * organically discover Move, Tap-Pulse, Swipe-Dash, and Hold-Raise-Lantern.
- */
 function createFloorGlyphTexture(kind: FloorGlyphKind): THREE.CanvasTexture {
   const size = 192;
   const canvas = document.createElement('canvas');
@@ -419,33 +523,27 @@ function createFloorGlyphTexture(kind: FloorGlyphKind): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, size, size);
     const c = size * 0.5;
-    ctx.strokeStyle = '#d4fff6';
-    ctx.fillStyle = '#ffe599';
+    ctx.strokeStyle = '#e0fff9';
+    ctx.fillStyle = '#ffeb99';
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
     if (kind === 'move') {
-      // Compass rose + drag ring
       ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.arc(c, c, 32, 0, Math.PI * 2);
       ctx.stroke();
       for (let i = 0; i < 4; i++) {
         const a = (i * Math.PI) / 2;
-        const x1 = c + Math.cos(a) * 44;
-        const y1 = c + Math.sin(a) * 44;
-        const x2 = c + Math.cos(a) * 76;
-        const y2 = c + Math.sin(a) * 76;
         ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
+        ctx.moveTo(c + Math.cos(a) * 44, c + Math.sin(a) * 44);
+        ctx.lineTo(c + Math.cos(a) * 76, c + Math.sin(a) * 76);
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(x2, y2, 6, 0, Math.PI * 2);
+        ctx.arc(c + Math.cos(a) * 76, c + Math.sin(a) * 76, 6, 0, Math.PI * 2);
         ctx.fill();
       }
     } else if (kind === 'pulse') {
-      // Radiating starburst tap-ripple icon
       ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.arc(c, c, 18, 0, Math.PI * 2);
@@ -459,7 +557,6 @@ function createFloorGlyphTexture(kind: FloorGlyphKind): THREE.CanvasTexture {
       ctx.stroke();
       ctx.setLineDash([]);
     } else if (kind === 'dash') {
-      // Triple forward wind/wave chevrons (quick swipe!)
       ctx.lineWidth = 9;
       for (let i = -1; i <= 1; i++) {
         const oy = c + i * 32;
@@ -470,7 +567,6 @@ function createFloorGlyphTexture(kind: FloorGlyphKind): THREE.CanvasTexture {
         ctx.stroke();
       }
     } else {
-      // Sunburst lantern hold-halo icon
       ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.arc(c, c, 28, 0, Math.PI * 2);
@@ -507,10 +603,9 @@ const LIGHT_SHAFT_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   void main() {
     float verticalFade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.22, vUv.y);
-    float edgeFade = pow(sin(vUv.x * 3.14159265), 1.6);
+    float edgeFade = pow(sin(vUv.x * 3.14159265), 1.8);
     float alpha = verticalFade * edgeFade * uOpacity;
-    // Warm sunlit golden-turquoise grotto sunbeam
-    gl_FragColor = vec4(0.96, 0.89, 0.68, alpha);
+    gl_FragColor = vec4(1.0, 0.93, 0.72, alpha);
   }
 `;
 
@@ -533,9 +628,9 @@ const WHIRLPOOL_FRAGMENT = /* glsl */ `
     float a = atan(p.y, p.x);
     float spiral = sin(a * 4.0 + r * 11.0 - uTime * 4.2) * 0.5 + 0.5;
     float ring = smoothstep(1.0, 0.2, r) * smoothstep(0.08, 0.28, r);
-    float foam = smoothstep(0.62, 0.96, spiral) * ring;
-    float alpha = ring * (0.26 + foam * 0.55) * (0.72 + uReveal * 0.45);
-    vec3 col = mix(vec3(0.04, 0.26, 0.36), vec3(0.84, 0.98, 0.96), foam * (0.65 + uReveal * 0.35));
+    float foam = smoothstep(0.58, 0.96, spiral) * ring;
+    float alpha = ring * (0.3 + foam * 0.58) * (0.76 + uReveal * 0.4);
+    vec3 col = mix(vec3(0.03, 0.24, 0.36), vec3(0.92, 1.0, 0.98), foam * (0.72 + uReveal * 0.28));
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -543,6 +638,7 @@ const WHIRLPOOL_FRAGMENT = /* glsl */ `
 export function buildChamberVisuals(
   room: RoomLayout,
   shared: SanctumSharedUniforms,
+  stonePBR: StonePBRTextures,
 ): ChamberVisuals {
   const group = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
@@ -562,7 +658,39 @@ export function buildChamberVisuals(
     return t;
   };
 
-  // Helper: creates a glowing stone ley-line channel from an objective straight to the north archway!
+  // True PBR Sandstone Material (albedo + tangent normal + roughness + IBL sky reflections!).
+  const stoneMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: stonePBR.map,
+      normalMap: stonePBR.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: stonePBR.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.05,
+      vertexColors: true,
+    }),
+  );
+
+  // Polished pirate brass material (gleams with tropical sky IBL!).
+  const brassMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.26,
+      metalness: 0.82,
+    }),
+  );
+
+  // Lush coastal foliage material.
+  const foliageMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.65,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    }),
+  );
+
+  // Glowing stone ley-line conduits running from every objective straight to the north archway.
   const leyLineGeo = trackGeo(new THREE.PlaneGeometry(0.18, 1));
   leyLineGeo.rotateX(-Math.PI / 2);
   const createLeyLine = (fromX: number, fromZ: number): THREE.MeshBasicMaterial => {
@@ -576,10 +704,11 @@ export function buildChamberVisuals(
         opacity: 0.34,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        toneMapped: false,
       }),
     );
     const ribbon = new THREE.Mesh(leyLineGeo, mat);
-    ribbon.position.set((fromX + room.exitX) * 0.5, 0.34, (fromZ + room.exitZ) * 0.5);
+    ribbon.position.set((fromX + room.exitX) * 0.5, 0.35, (fromZ + room.exitZ) * 0.5);
     ribbon.scale.set(1, 1, len);
     ribbon.rotation.y = Math.atan2(dx, dz);
     ribbon.renderOrder = 3;
@@ -587,112 +716,105 @@ export function buildChamberVisuals(
     return mat;
   };
 
-  const stoneMat = trackMat(
-    createSanctumMaterial(shared, {
-      rimColor: '#88e8e6',
-      rimStrength: 0.32,
-      useStoneTexture: true,
-    }),
-  );
-
-  const brassMat = trackMat(
-    createSanctumMaterial(shared, {
-      rimColor: '#ffe082',
-      rimStrength: 0.55,
-      useStoneTexture: false,
-    }),
-  );
-
-  // Sandy coral-tinted seabed basin floor so shallow water glows bright turquoise!
+  // Sandy coral seabed basin floor (receives shadows & shines through translucent water).
   const floorGeo = trackGeo(
     applyStoneVertexColors(
-      new THREE.BoxGeometry(room.width + 2.4, 0.6, room.depth + 2.4, 4, 1, 4),
-      '#2c6b75',
-      '#6ca39e',
-      0.06,
+      new THREE.BoxGeometry(room.width + 6.0, 0.6, room.depth + 6.0, 4, 1, 4),
+      '#246e78',
+      '#68b8b0',
+      0.05,
     ),
   );
   const floorMesh = new THREE.Mesh(floorGeo, stoneMat);
-  floorMesh.position.set(0, -0.32, 0);
+  floorMesh.position.set(0, -0.34, 0);
+  floorMesh.receiveShadow = true;
   group.add(floorMesh);
 
-  // Sun-bleached limestone stepped courtyard platforms.
-  const stepUnitGeo = trackGeo(
-    applyStoneVertexColors(new THREE.BoxGeometry(1, 1, 1), '#756854', '#cbb792', 0.06),
-  );
+  // Stepped sandstone courtyard terraces merged with true world-space UVs (zero brick stretching, 1 draw call!).
   if (room.steps.length > 0) {
-    const stepInstances = new THREE.InstancedMesh(stepUnitGeo, stoneMat, room.steps.length);
-    const dummy = new THREE.Object3D();
+    const stepParts: THREE.BufferGeometry[] = [];
     for (let i = 0; i < room.steps.length; i++) {
       const s = room.steps[i]!;
       const sx = s.maxX - s.minX;
       const sz = s.maxZ - s.minZ;
-      dummy.position.set(
-        (s.minX + s.maxX) * 0.5,
-        s.elevation * 0.5 - 0.02,
-        (s.minZ + s.maxZ) * 0.5,
+      const sy = s.elevation + 0.04;
+      const g = applyStoneVertexColors(
+        createWorldUVBox(sx, sy, sz, 0.25),
+        '#75634b',
+        '#d6c39c',
+        0.04,
       );
-      dummy.scale.set(sx, s.elevation + 0.04, sz);
-      dummy.updateMatrix();
-      stepInstances.setMatrixAt(i, dummy.matrix);
+      g.translate((s.minX + s.maxX) * 0.5, s.elevation * 0.5 - 0.02, (s.minZ + s.maxZ) * 0.5);
+      stepParts.push(g);
     }
-    stepInstances.instanceMatrix.needsUpdate = true;
-    group.add(stepInstances);
+    const mergedStepsGeo = trackGeo(mergeTexturedGeometries(stepParts));
+    const stepMesh = new THREE.Mesh(mergedStepsGeo, stoneMat);
+    stepMesh.castShadow = true;
+    stepMesh.receiveShadow = true;
+    group.add(stepMesh);
   }
 
-  // Perimeter weathered sandstone temple walls (instanced).
+  // Perimeter weathered sandstone temple walls merged with true world-space UVs (1 draw call, zero stretching!).
   const wallHeight = 3.8;
-  const wallThickness = 0.85;
-  const wallSegments: { x: number; z: number; sx: number; sz: number }[] = [
-    { x: -room.halfWidth - 0.2, z: 0, sx: wallThickness, sz: room.depth + 1.2 },
-    { x: room.halfWidth + 0.2, z: 0, sx: wallThickness, sz: room.depth + 1.2 },
-    { x: 0, z: room.halfDepth + 0.35, sx: room.width + 1.2, sz: wallThickness },
+  const wallThickness = 0.9;
+  const wallSegments: { x: number; z: number; sx: number; sz: number; h: number }[] = [
+    { x: -room.halfWidth - 0.25, z: 0, sx: wallThickness, sz: room.depth + 1.4, h: wallHeight },
+    { x: room.halfWidth + 0.25, z: 0, sx: wallThickness, sz: room.depth + 1.4, h: wallHeight },
+    { x: 0, z: room.halfDepth + 0.45, sx: room.width + 1.4, sz: wallThickness, h: 0.68 },
     {
-      x: -(room.halfWidth + 1.7) * 0.5,
-      z: -room.halfDepth - 0.2,
-      sx: room.halfWidth - 1.5,
+      x: -(room.halfWidth + 2.2) * 0.5,
+      z: -room.halfDepth - 0.25,
+      sx: room.halfWidth - 2.0,
       sz: wallThickness,
+      h: wallHeight,
     },
     {
-      x: (room.halfWidth + 1.7) * 0.5,
-      z: -room.halfDepth - 0.2,
-      sx: room.halfWidth - 1.5,
+      x: (room.halfWidth + 2.2) * 0.5,
+      z: -room.halfDepth - 0.25,
+      sx: room.halfWidth - 2.0,
       sz: wallThickness,
+      h: wallHeight,
     },
   ];
 
-  const wallGeo = trackGeo(
-    applyStoneVertexColors(new THREE.BoxGeometry(1, 1, 1), '#5c584e', '#b5a280', 0.07),
-  );
-  const wallMesh = new THREE.InstancedMesh(wallGeo, stoneMat, wallSegments.length);
-  const wallDummy = new THREE.Object3D();
+  const wallParts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < wallSegments.length; i++) {
     const seg = wallSegments[i]!;
-    const h = i === 2 ? 0.95 : wallHeight;
-    wallDummy.position.set(seg.x, h * 0.5 - 0.2, seg.z);
-    wallDummy.scale.set(seg.sx, h, seg.sz);
-    wallDummy.updateMatrix();
-    wallMesh.setMatrixAt(i, wallDummy.matrix);
+    const g = applyStoneVertexColors(
+      createWorldUVBox(seg.sx, seg.h, seg.sz, 0.24),
+      '#615646',
+      '#bfa982',
+      0.05,
+    );
+    g.translate(seg.x, seg.h * 0.5 - 0.2, seg.z);
+    wallParts.push(g);
   }
-  wallMesh.instanceMatrix.needsUpdate = true;
+  const mergedWallGeo = trackGeo(mergeTexturedGeometries(wallParts));
+  const wallMesh = new THREE.Mesh(mergedWallGeo, stoneMat);
+  wallMesh.castShadow = true;
+  wallMesh.receiveShadow = true;
   group.add(wallMesh);
 
-  // Instanced fluted sandstone columns + carved capitals (2 instanced draw calls total!).
+  // Instanced fluted sandstone columns + carved capitals (shadow-casting!).
   if (room.pillars.length > 0) {
     const pillarGeo = trackGeo(
       applyStoneVertexColors(
-        new THREE.CylinderGeometry(0.84, 1.0, 1.0, 8),
-        '#6a6050',
-        '#c8b490',
-        0.07,
+        new THREE.CylinderGeometry(0.84, 1.0, 1.0, 10),
+        '#7d715d',
+        '#dfd0ae',
+        0.05,
       ),
     );
     const pillarInst = new THREE.InstancedMesh(pillarGeo, stoneMat, room.pillars.length);
+    pillarInst.castShadow = true;
+    pillarInst.receiveShadow = true;
 
     const capGeo = trackGeo(
-      applyStoneVertexColors(new THREE.BoxGeometry(2.15, 0.34, 2.15), '#7a6c56', '#d6c29e', 0.05),
+      applyStoneVertexColors(new THREE.BoxGeometry(2.15, 0.36, 2.15), '#8c7e66', '#ebdcb8', 0.04),
     );
     const capInst = new THREE.InstancedMesh(capGeo, stoneMat, room.pillars.length);
+    capInst.castShadow = true;
+    capInst.receiveShadow = true;
 
     const pDummy = new THREE.Object3D();
     for (let i = 0; i < room.pillars.length; i++) {
@@ -715,43 +837,86 @@ export function buildChamberVisuals(
     group.add(capInst);
   }
 
-  // North Exit Sea-Temple Archway (instanced columns + carved lintel).
-  const archPartGeo = trackGeo(
-    applyStoneVertexColors(new THREE.BoxGeometry(1, 1, 1), '#6b5e4c', '#cbb792', 0.06),
-  );
-  const archInst = new THREE.InstancedMesh(archPartGeo, stoneMat, 3);
-  const archDummy = new THREE.Object3D();
-  archDummy.position.set(room.exitX - 1.65, 2.0, room.exitZ - 0.65);
-  archDummy.scale.set(0.7, 4.5, 1.15);
-  archDummy.updateMatrix();
-  archInst.setMatrixAt(0, archDummy.matrix);
-  archDummy.position.set(room.exitX + 1.65, 2.0, room.exitZ - 0.65);
-  archDummy.scale.set(0.7, 4.5, 1.15);
-  archDummy.updateMatrix();
-  archInst.setMatrixAt(1, archDummy.matrix);
-  archDummy.position.set(room.exitX, 4.35, room.exitZ - 0.65);
-  archDummy.scale.set(4.5, 0.9, 1.3);
-  archDummy.updateMatrix();
-  archInst.setMatrixAt(2, archDummy.matrix);
-  archInst.instanceMatrix.needsUpdate = true;
-  group.add(archInst);
+  // Sculpted organic sea-grotto boulders nestled along corners & walls (1 instanced draw call!).
+  const boulderGeo = trackGeo(createSculptedBoulderGeometry());
+  const boulderSpots: [number, number, number, number][] = [
+    [-room.halfWidth + 0.55, -room.halfDepth + 0.7, 1.25, 0.9],
+    [room.halfWidth - 0.55, -room.halfDepth + 0.7, 1.35, 1.0],
+    [-room.halfWidth + 0.45, room.halfDepth - 0.8, 1.1, 0.75],
+    [room.halfWidth - 0.45, room.halfDepth - 0.8, 1.2, 0.85],
+    [-room.halfWidth + 0.35, 0.8, 0.95, 0.65],
+    [room.halfWidth - 0.35, -1.1, 1.05, 0.7],
+  ];
+  const boulderInst = new THREE.InstancedMesh(boulderGeo, stoneMat, boulderSpots.length);
+  boulderInst.castShadow = true;
+  boulderInst.receiveShadow = true;
+  const bldDummy = new THREE.Object3D();
+  for (let i = 0; i < boulderSpots.length; i++) {
+    const [bx, bz, sx, sy] = boulderSpots[i]!;
+    bldDummy.position.set(bx, sy * 0.35, bz);
+    bldDummy.rotation.set(i * 0.4, i * 1.15, i * 0.25);
+    bldDummy.scale.set(sx, sy, sx * 0.9);
+    bldDummy.updateMatrix();
+    boulderInst.setMatrixAt(i, bldDummy.matrix);
+  }
+  boulderInst.instanceMatrix.needsUpdate = true;
+  group.add(boulderInst);
+
+  // Lush coastal sea-fern & moss tufts around boulders, steps, and archway (1 instanced draw call!).
+  const foliageGeo = trackGeo(createFoliageTuftGeometry());
+  const tuftCoords: [number, number, number][] = [
+    [-room.halfWidth + 1.0, 0.45, -room.halfDepth + 1.1],
+    [room.halfWidth - 1.0, 0.45, -room.halfDepth + 1.1],
+    [-2.4, 0.36, room.halfDepth - 3.3],
+    [2.4, 0.36, room.halfDepth - 3.3],
+    [-2.5, 0.38, -room.halfDepth + 2.7],
+    [2.5, 0.38, -room.halfDepth + 2.7],
+    [-room.halfWidth + 0.9, 0.3, 1.1],
+    [room.halfWidth - 0.9, 0.3, -0.9],
+  ];
+  const foliageInst = new THREE.InstancedMesh(foliageGeo, foliageMat, tuftCoords.length);
+  foliageInst.castShadow = true;
+  const fDummy = new THREE.Object3D();
+  for (let i = 0; i < tuftCoords.length; i++) {
+    const [fx, fy, fz] = tuftCoords[i]!;
+    fDummy.position.set(fx, fy, fz);
+    fDummy.rotation.set(0, i * 1.3, 0);
+    fDummy.scale.setScalar(0.85 + (i % 3) * 0.22);
+    fDummy.updateMatrix();
+    foliageInst.setMatrixAt(i, fDummy.matrix);
+  }
+  foliageInst.instanceMatrix.needsUpdate = true;
+  group.add(foliageInst);
+
+  // Real Sculpted Curved Stone Archway at North Exit!
+  const curvedArchGeo = trackGeo(createCurvedArchwayGeometry());
+  const archMesh = new THREE.Mesh(curvedArchGeo, stoneMat);
+  archMesh.position.set(room.exitX, -0.05, room.exitZ - 0.65);
+  archMesh.castShadow = true;
+  archMesh.receiveShadow = true;
+  group.add(archMesh);
 
   const portcullisGeo = trackGeo(
-    applyStoneVertexColors(new THREE.BoxGeometry(2.85, 3.6, 0.36), '#3d4c52', '#78847e', 0.06),
+    applyStoneVertexColors(new THREE.BoxGeometry(2.85, 3.6, 0.34), '#3d5058', '#83918c', 0.05),
   );
   const doorPortcullis = new THREE.Mesh(portcullisGeo, stoneMat);
-  doorPortcullis.position.set(room.exitX, 1.85, room.exitZ - 0.65);
+  doorPortcullis.position.set(room.exitX, 1.8, room.exitZ - 0.65);
+  doorPortcullis.castShadow = true;
+  doorPortcullis.receiveShadow = true;
   group.add(doorPortcullis);
 
+  // Archway carved sea-runes (HDR toneMapped:false so they bloom brightly when unlocked!).
   const archRuneGeo = trackGeo(new THREE.OctahedronGeometry(0.2, 0));
-  const doorRuneMat = trackMat(new THREE.MeshBasicMaterial({ color: '#2b6f7a' }));
+  const doorRuneMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: '#2b7a85', toneMapped: false }),
+  );
   const doorRuneInst = new THREE.InstancedMesh(archRuneGeo, doorRuneMat, 4);
   const drDummy = new THREE.Object3D();
   for (let i = 0; i < 4; i++) {
     const side = i < 2 ? -1 : 1;
     const row = i % 2;
-    drDummy.position.set(room.exitX + side * 1.65, 1.45 + row * 1.15, room.exitZ - 0.02);
-    drDummy.scale.set(1.0, 1.5, 0.6);
+    drDummy.position.set(room.exitX + side * 1.85, 1.35 + row * 1.25, room.exitZ - 0.02);
+    drDummy.scale.set(0.95, 1.5, 0.55);
     drDummy.updateMatrix();
     doorRuneInst.setMatrixAt(i, drDummy.matrix);
   }
@@ -762,26 +927,28 @@ export function buildChamberVisuals(
   const beaconGeo = trackGeo(new THREE.PlaneGeometry(2.7, 3.8));
   const doorBeaconMaterial = trackMat(
     new THREE.MeshBasicMaterial({
-      color: '#52ffe2',
+      color: new THREE.Color(0.5, 1.9, 1.65),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
+      toneMapped: false,
     }),
   );
   const doorBeacon = new THREE.Mesh(beaconGeo, doorBeaconMaterial);
   doorBeacon.position.set(room.exitX, 1.9, room.exitZ - 0.72);
+  doorBeacon.visible = false;
   group.add(doorBeacon);
 
-  // Carved Stone Rune Shrines (Sea-of-Thieves cursed gold & aquamarine plinths).
+  // Carved Stone Rune Shrines.
   const shrines: ShrineVisual[] = [];
   const plinthGeo = trackGeo(
     applyStoneVertexColors(
-      new THREE.CylinderGeometry(1.38, 1.58, 0.38, 8),
-      '#6b5f4d',
-      '#d2bf9b',
-      0.06,
+      new THREE.CylinderGeometry(1.38, 1.6, 0.38, 8),
+      '#7d705c',
+      '#e5d5b3',
+      0.05,
     ),
   );
   const runeShardGeo = trackGeo(new THREE.OctahedronGeometry(0.18, 0));
@@ -792,19 +959,17 @@ export function buildChamberVisuals(
     const s = room.shrines[i]!;
     const plinth = new THREE.Mesh(plinthGeo, stoneMat);
     plinth.position.set(s.x, 0.22, s.z);
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
     group.add(plinth);
 
     const runeMeshes: THREE.Mesh[] = [];
     const runeMaterials: THREE.MeshBasicMaterial[] = [];
     for (let r = 0; r < s.totalRunes; r++) {
       const angle = (r / s.totalRunes) * Math.PI * 2 + Math.PI * 0.25;
-      const rMat = trackMat(new THREE.MeshBasicMaterial({ color: '#2b7a85' }));
+      const rMat = trackMat(new THREE.MeshBasicMaterial({ color: '#2b7a85', toneMapped: false }));
       const shard = new THREE.Mesh(runeShardGeo, rMat);
-      shard.position.set(
-        s.x + Math.cos(angle) * 1.02,
-        0.62,
-        s.z + Math.sin(angle) * 1.02,
-      );
+      shard.position.set(s.x + Math.cos(angle) * 1.02, 0.62, s.z + Math.sin(angle) * 1.02);
       group.add(shard);
       runeMeshes.push(shard);
       runeMaterials.push(rMat);
@@ -812,11 +977,12 @@ export function buildChamberVisuals(
 
     const coreMaterial = trackMat(
       new THREE.MeshBasicMaterial({
-        color: '#46ffe0',
+        color: new THREE.Color(0.35, 1.6, 1.45),
         transparent: true,
         opacity: 0.26,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        toneMapped: false,
       }),
     );
     const coreGlow = new THREE.Mesh(shrineCoreGeo, coreMaterial);
@@ -827,18 +993,20 @@ export function buildChamberVisuals(
     shrines.push({ id: s.id, runeMeshes, runeMaterials, coreGlow, coreMaterial, leyLineMat });
   }
 
-  // Resonance Crystals (struck by Tap -> Lantern Pulse!).
+  // Resonance Crystals (glossy PBR + HDR emissive bloom!).
   const crystals: CrystalVisual[] = [];
   if (room.crystals.length > 0) {
     const pedGeo = trackGeo(
       applyStoneVertexColors(
-        new THREE.CylinderGeometry(0.42, 0.58, 0.52, 6),
-        '#5c5244',
-        '#c2ae8a',
+        new THREE.CylinderGeometry(0.42, 0.6, 0.54, 8),
+        '#6e6250',
+        '#d9c6a3',
         0.05,
       ),
     );
     const pedInst = new THREE.InstancedMesh(pedGeo, stoneMat, room.crystals.length);
+    pedInst.castShadow = true;
+    pedInst.receiveShadow = true;
     const cDummy = new THREE.Object3D();
 
     const prismGeo = trackGeo(new THREE.OctahedronGeometry(0.42, 0));
@@ -851,10 +1019,20 @@ export function buildChamberVisuals(
       cDummy.updateMatrix();
       pedInst.setMatrixAt(i, cDummy.matrix);
 
-      const prismMat = trackMat(new THREE.MeshBasicMaterial({ color: '#45d4f5' }));
+      const prismMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#52e0ff',
+          emissive: '#1fa8cc',
+          emissiveIntensity: 0.9,
+          roughness: 0.14,
+          metalness: 0.2,
+          toneMapped: false,
+        }),
+      );
       const prismMesh = new THREE.Mesh(prismGeo, prismMat);
       prismMesh.position.set(c.x, 1.32, c.z);
       prismMesh.scale.set(0.75, 1.55, 0.75);
+      prismMesh.castShadow = true;
       group.add(prismMesh);
 
       const ringMat = trackMat(
@@ -864,6 +1042,7 @@ export function buildChamberVisuals(
           opacity: 0.42,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          toneMapped: false,
         }),
       );
       const ringMesh = new THREE.Mesh(cRingGeo, ringMat);
@@ -877,16 +1056,23 @@ export function buildChamberVisuals(
     group.add(pedInst);
   }
 
-  // Sun Obelisks (charged briskly by Press & Hold -> Raise Lantern!).
+  // Sun Obelisks (carved sandstone spire + glossy sun orb that blooms when charged!).
   const obelisks: ObeliskVisual[] = [];
   if (room.obelisks.length > 0) {
     const obPillarGeo = trackGeo(
-      applyStoneVertexColors(new THREE.CylinderGeometry(0.28, 0.5, 2.2, 6), '#6b5e4b', '#d4bf94', 0.05),
+      applyStoneVertexColors(
+        new THREE.CylinderGeometry(0.28, 0.52, 2.2, 6),
+        '#7d6f58',
+        '#e5d2a6',
+        0.05,
+      ),
     );
     const obInst = new THREE.InstancedMesh(obPillarGeo, stoneMat, room.obelisks.length);
+    obInst.castShadow = true;
+    obInst.receiveShadow = true;
     const oDummy = new THREE.Object3D();
 
-    const orbGeo = trackGeo(new THREE.SphereGeometry(0.34, 12, 10));
+    const orbGeo = trackGeo(new THREE.SphereGeometry(0.36, 14, 12));
     const oRingGeo = trackGeo(new THREE.RingGeometry(1.15, 1.42, 24));
     oRingGeo.rotateX(-Math.PI / 2);
 
@@ -896,9 +1082,19 @@ export function buildChamberVisuals(
       oDummy.updateMatrix();
       obInst.setMatrixAt(i, oDummy.matrix);
 
-      const orbMat = trackMat(new THREE.MeshBasicMaterial({ color: '#82999e' }));
+      const orbMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#889fa3',
+          emissive: '#38464a',
+          emissiveIntensity: 0.5,
+          roughness: 0.2,
+          metalness: 0.6,
+          toneMapped: false,
+        }),
+      );
       const orbMesh = new THREE.Mesh(orbGeo, orbMat);
       orbMesh.position.set(o.x, 2.55, o.z);
+      orbMesh.castShadow = true;
       group.add(orbMesh);
 
       const ringMat = trackMat(
@@ -908,6 +1104,7 @@ export function buildChamberVisuals(
           opacity: 0.35,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          toneMapped: false,
         }),
       );
       const ringMesh = new THREE.Mesh(oRingGeo, ringMat);
@@ -921,7 +1118,7 @@ export function buildChamberVisuals(
     group.add(obInst);
   }
 
-  // Diegetic Carved Floor Onboarding Glyphs (fade once the player tries each gesture!).
+  // Diegetic Carved Floor Onboarding Glyphs.
   const glyphs: FloorGlyphVisual[] = [];
   const glyphGeo = trackGeo(new THREE.PlaneGeometry(1.65, 1.65));
   glyphGeo.rotateX(-Math.PI / 2);
@@ -958,28 +1155,36 @@ export function buildChamberVisuals(
     addGlyph('hold', room.obelisks[0].x, room.obelisks[0].z + 1.45, 0.37);
   }
 
-  // Ornate Pirate-Brass Oil Fire-Bowl Braziers (flared cauldron + warm flame).
+  // Ornate Polished-Brass Pirate Fire-Bowl Braziers (HDR flames bloom cleanly!).
   const braziers: BrazierVisual[] = [];
   if (room.braziers.length > 0) {
     const brazierBaseGeo = trackGeo(
       applyStoneVertexColors(
-        new THREE.CylinderGeometry(0.46, 0.22, 0.78, 8),
-        '#6e4d26',
-        '#e3ad44',
-        0.05,
+        new THREE.CylinderGeometry(0.48, 0.22, 0.78, 10),
+        '#4f3312',
+        '#b87d24',
+        0.04,
       ),
     );
     const brazierBaseInst = new THREE.InstancedMesh(brazierBaseGeo, brassMat, room.braziers.length);
+    brazierBaseInst.castShadow = true;
+    brazierBaseInst.receiveShadow = true;
     const bDummy = new THREE.Object3D();
 
-    const brazierFlameGeo = trackGeo(new THREE.ConeGeometry(0.26, 0.56, 6));
-    const brazierHaloGeo = trackGeo(new THREE.SphereGeometry(0.5, 10, 8));
-    const brazierFlameMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffd864' }));
+    const brazierFlameGeo = trackGeo(new THREE.ConeGeometry(0.24, 0.56, 7));
+    const brazierHaloGeo = trackGeo(new THREE.SphereGeometry(0.38, 10, 8));
+    // HDR > 1.0 orange-gold triggers lush soft bloom!
+    const brazierFlameMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.2, 1.45, 0.45),
+        toneMapped: false,
+      }),
+    );
     const brazierHaloMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: '#ff8a24',
+        color: '#ff9632',
         transparent: true,
-        opacity: 0.3,
+        opacity: 0.22,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
@@ -1032,8 +1237,8 @@ export function buildChamberVisuals(
     hazards.push({ mesh, material: hMat });
   }
 
-  // Warm golden-turquoise sunbeams streaming into the flooded grotto (1 instanced draw call).
-  const shaftGeo = trackGeo(new THREE.CylinderGeometry(1.1, 2.6, 10.0, 12, 1, true));
+  // Warm golden grotto sunbeams (1 instanced draw call).
+  const shaftGeo = trackGeo(new THREE.CylinderGeometry(1.15, 2.75, 10.5, 12, 1, true));
   const shaftMat = trackMat(
     new THREE.ShaderMaterial({
       vertexShader: LIGHT_SHAFT_VERTEX,
@@ -1043,22 +1248,22 @@ export function buildChamberVisuals(
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       uniforms: {
-        uOpacity: { value: 0.15 },
+        uOpacity: { value: 0.14 },
       },
     }),
   );
 
   const shaftPositions: [number, number, number][] = [
-    [-2.8, 4.3, -2.5],
-    [3.1, 4.3, 1.2],
-    [0.0, 4.5, room.exitZ + 0.6],
+    [-2.8, 4.4, -2.5],
+    [3.1, 4.4, 1.2],
+    [0.0, 4.6, room.exitZ + 0.6],
   ];
   const shaftInst = new THREE.InstancedMesh(shaftGeo, shaftMat, shaftPositions.length);
   const shaftDummy = new THREE.Object3D();
   for (let i = 0; i < shaftPositions.length; i++) {
     const [sx, sy, sz] = shaftPositions[i]!;
     shaftDummy.position.set(sx, sy, sz);
-    shaftDummy.rotation.set(0.12, 0, -0.2);
+    shaftDummy.rotation.set(0.12, 0, -0.22);
     shaftDummy.updateMatrix();
     shaftInst.setMatrixAt(i, shaftDummy.matrix);
   }
